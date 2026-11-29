@@ -44,6 +44,33 @@ export interface MockDiagReport {
   items: MockDiagItem[];
 }
 
+export type ResidentRoom = 'living' | 'study' | 'bedroom' | 'balcony' | 'outside';
+export type ResidentPose = 'sitting_sofa' | 'sitting_desk' | 'sleeping_bed' | 'standing' | 'away';
+
+export interface ResidentCommand {
+  room: ResidentRoom;
+  pose: ResidentPose;
+  seq: number;
+}
+
+export interface DayWeatherSlot {
+  temp: number;
+  humi: number;
+  lux: number;
+  smoke: number;
+}
+
+export interface DailyWeatherPlan {
+  profileIndex: number;
+  profileName: string;
+  s1: DayWeatherSlot;
+  s2: DayWeatherSlot;
+  s3: DayWeatherSlot;
+  s4: DayWeatherSlot;
+  s5: DayWeatherSlot;
+  s6: DayWeatherSlot;
+}
+
 export interface DayTheaterStatus {
   running: boolean;
   completed: boolean;
@@ -51,6 +78,7 @@ export interface DayTheaterStatus {
   stageIndex: number;
   totalStages: number;
   stageTag: string;
+  weatherName: string;
   butlerHeadline: string;
   butlerNarration: string;
 }
@@ -86,8 +114,13 @@ export class SmartHomeStore {
   private theaterMitigating: boolean = false;
   private theaterStage: number = 0;
   private theaterClockOverride: string = '';
-  private butlerHeadline: string = '智巢管家 · 待命守卫中';
-  private butlerNarration: string = '点击下方“体验智巢一天”，可沉浸式观看清晨唤醒、离家布防、午后热浪、夜幕迎宾与险情仲裁全过程。';
+  private weatherProfileIndex: number = 0;
+  private dailyWeatherPlan: DailyWeatherPlan = SmartHomeStore.createWeatherPlan(0);
+  private residentRoom: ResidentRoom = 'living';
+  private residentPose: ResidentPose = 'sitting_sofa';
+  private residentCmdSeq: number = 0;
+  private butlerHeadline: string = '推门直入大客厅 · 智巢守卫中';
+  private butlerNarration: string = '点击地板自由走动，点击沙发/大床/书桌/窗帘直接互动，或点「24h」体验随机气象仿真。';
 
   private constructor() {
     this.devices = DefaultDataFactory.createDefaultDevices();
@@ -356,18 +389,190 @@ export class SmartHomeStore {
   }
 
   public getDayTheaterStatus(): DayTheaterStatus {
-    const tags: string[] = ['待命', '08:00 唤醒', '10:00 离家', '14:00 热浪', '19:00 归家', '21:00 仲裁', '22:00 完成'];
+    const tags: string[] = ['待命', '08:00 晨醒', '10:00 离家', '14:00 午归', '19:00 归家', '21:00 晚间', '22:30 睡眠'];
     const idx = (this.theaterStage >= 0 && this.theaterStage < tags.length) ? this.theaterStage : 0;
     return {
       running: this.theaterRunning,
       completed: this.theaterCompleted,
       mitigating: this.theaterMitigating,
       stageIndex: this.theaterStage,
-      totalStages: 5,
+      totalStages: 6,
       stageTag: tags[idx],
+      weatherName: this.dailyWeatherPlan.profileName,
       butlerHeadline: this.butlerHeadline,
       butlerNarration: this.butlerNarration
     };
+  }
+
+  public getResidentCommand(): ResidentCommand {
+    return {
+      room: this.residentRoom,
+      pose: this.residentPose,
+      seq: this.residentCmdSeq
+    };
+  }
+
+  private issueResidentCommand(room: ResidentRoom, pose: ResidentPose): void {
+    this.residentRoom = room;
+    this.residentPose = pose;
+    this.residentCmdSeq += 1;
+  }
+
+  private static randRange(minVal: number, maxVal: number, decimals: number): number {
+    const raw = minVal + Math.random() * (maxVal - minVal);
+    const factor = Math.pow(10, decimals);
+    return Math.round(raw * factor) / factor;
+  }
+
+  private static createWeatherPlan(profileIdx: number): DailyWeatherPlan {
+    const idx = ((profileIdx % 3) + 3) % 3;
+    if (idx === 1) {
+      // 多云凉爽日：午后 <= 28℃ 不开空调，晚间烟雾平稳，验证引擎并非写死固定动作
+      return {
+        profileIndex: 1,
+        profileName: '多云凉爽 · 平稳安宁',
+        s1: { temp: SmartHomeStore.randRange(21.6, 23.4, 1), humi: 58, lux: Math.round(SmartHomeStore.randRange(320, 460, 0)), smoke: Math.round(SmartHomeStore.randRange(12, 18, 0)) },
+        s2: { temp: SmartHomeStore.randRange(24.0, 26.2, 1), humi: 55, lux: Math.round(SmartHomeStore.randRange(110, 145, 0)), smoke: Math.round(SmartHomeStore.randRange(12, 18, 0)) },
+        s3: { temp: SmartHomeStore.randRange(25.2, 27.4, 1), humi: 52, lux: Math.round(SmartHomeStore.randRange(360, 520, 0)), smoke: Math.round(SmartHomeStore.randRange(14, 20, 0)) },
+        s4: { temp: SmartHomeStore.randRange(23.8, 25.6, 1), humi: 56, lux: Math.round(SmartHomeStore.randRange(46, 92, 0)), smoke: Math.round(SmartHomeStore.randRange(14, 22, 0)) },
+        s5: { temp: SmartHomeStore.randRange(24.2, 26.4, 1), humi: 58, lux: Math.round(SmartHomeStore.randRange(30, 62, 0)), smoke: Math.round(SmartHomeStore.randRange(15, 26, 0)) },
+        s6: { temp: SmartHomeStore.randRange(22.8, 24.4, 1), humi: 58, lux: Math.round(SmartHomeStore.randRange(15, 32, 0)), smoke: Math.round(SmartHomeStore.randRange(12, 18, 0)) }
+      };
+    }
+    if (idx === 2) {
+      // 阴天闷热日：离家高温节能 + 午归制冷 + 晚间烟雾并发仲裁
+      return {
+        profileIndex: 2,
+        profileName: '阴天闷热 · 晚间险情',
+        s1: { temp: SmartHomeStore.randRange(22.8, 24.4, 1), humi: 64, lux: Math.round(SmartHomeStore.randRange(210, 290, 0)), smoke: Math.round(SmartHomeStore.randRange(13, 20, 0)) },
+        s2: { temp: SmartHomeStore.randRange(28.4, 30.2, 1), humi: 60, lux: Math.round(SmartHomeStore.randRange(105, 138, 0)), smoke: Math.round(SmartHomeStore.randRange(14, 20, 0)) },
+        s3: { temp: SmartHomeStore.randRange(29.0, 31.4, 1), humi: 58, lux: Math.round(SmartHomeStore.randRange(260, 380, 0)), smoke: Math.round(SmartHomeStore.randRange(15, 22, 0)) },
+        s4: { temp: SmartHomeStore.randRange(25.2, 26.8, 1), humi: 60, lux: Math.round(SmartHomeStore.randRange(40, 78, 0)), smoke: Math.round(SmartHomeStore.randRange(15, 22, 0)) },
+        s5: { temp: SmartHomeStore.randRange(29.2, 30.8, 1), humi: 56, lux: Math.round(SmartHomeStore.randRange(26, 55, 0)), smoke: Math.round(SmartHomeStore.randRange(142, 178, 0)) },
+        s6: { temp: SmartHomeStore.randRange(24.0, 25.4, 1), humi: 56, lux: Math.round(SmartHomeStore.randRange(14, 30, 0)), smoke: Math.round(SmartHomeStore.randRange(12, 18, 0)) }
+      };
+    }
+    // 默认 0：晴热午后 · 晚间炊烟（完整覆盖高温有人制冷 + 暗光照明 + 烟雾并发冲突仲裁 + 熄灯安睡）
+    return {
+      profileIndex: 0,
+      profileName: '晴热午后 · 晚间炊烟',
+      s1: { temp: SmartHomeStore.randRange(23.4, 25.2, 1), humi: 54, lux: Math.round(SmartHomeStore.randRange(460, 640, 0)), smoke: Math.round(SmartHomeStore.randRange(12, 19, 0)) },
+      s2: { temp: SmartHomeStore.randRange(26.2, 29.2, 1), humi: 50, lux: Math.round(SmartHomeStore.randRange(105, 138, 0)), smoke: Math.round(SmartHomeStore.randRange(12, 18, 0)) },
+      s3: { temp: SmartHomeStore.randRange(30.2, 32.8, 1), humi: 46, lux: Math.round(SmartHomeStore.randRange(580, 760, 0)), smoke: Math.round(SmartHomeStore.randRange(14, 22, 0)) },
+      s4: { temp: SmartHomeStore.randRange(24.8, 26.6, 1), humi: 52, lux: Math.round(SmartHomeStore.randRange(45, 86, 0)), smoke: Math.round(SmartHomeStore.randRange(14, 22, 0)) },
+      s5: { temp: SmartHomeStore.randRange(29.8, 31.6, 1), humi: 48, lux: Math.round(SmartHomeStore.randRange(28, 58, 0)), smoke: Math.round(SmartHomeStore.randRange(158, 196, 0)) },
+      s6: { temp: SmartHomeStore.randRange(24.2, 25.6, 1), humi: 54, lux: Math.round(SmartHomeStore.randRange(14, 30, 0)), smoke: Math.round(SmartHomeStore.randRange(12, 18, 0)) }
+    };
+  }
+
+  /**
+   * 🎲 随机换一天气象数据（支持顺序轮换或纯随机），并按当前剧场幕重新通过规则引擎演算
+   */
+  public rerollTheaterWeather(cycleNext: boolean = true): DayTheaterStatus {
+    if (cycleNext) {
+      this.weatherProfileIndex = (this.weatherProfileIndex + 1) % 3;
+    } else {
+      this.weatherProfileIndex = Math.floor(Math.random() * 3);
+    }
+    this.dailyWeatherPlan = SmartHomeStore.createWeatherPlan(this.weatherProfileIndex);
+    this.appendLog(LogSource.SIMULATION, '切换随机气象日签', `已生成【${this.dailyWeatherPlan.profileName}】全天动态传感曲线`);
+    if (this.theaterStage >= 1 && this.theaterStage <= 6) {
+      this.executeTheaterStage(this.theaterStage);
+    } else {
+      this.notifyChanged();
+      this.persistAsync();
+    }
+    return this.getDayTheaterStatus();
+  }
+
+  public setWeatherProfileForTest(profileIndex: number): void {
+    this.weatherProfileIndex = ((profileIndex % 3) + 3) % 3;
+    this.dailyWeatherPlan = SmartHomeStore.createWeatherPlan(this.weatherProfileIndex);
+  }
+
+  /**
+   * 3D 沙盘直接点控落地窗/电动窗帘（拉合 85% ↔ 闭合 0%）
+   */
+  public toggleCurtainDirect(): string {
+    const curtain = this.getDeviceById('act_living_curtain');
+    if (!(curtain instanceof ActuatorDevice)) {
+      return '未找到电动窗帘';
+    }
+    if (!curtain.online) {
+      this.appendLog(LogSource.ERROR, '操作拦截 · 客厅电动窗帘', '窗帘当前离线，拒绝开关');
+      this.notifyChanged();
+      return '电动窗帘离线，操作已拦截';
+    }
+    if (curtain.powerOn && curtain.levelValue > 15) {
+      curtain.setPower(false);
+      curtain.setLevel(0);
+      curtain.setMode('遮光闭合');
+    } else {
+      curtain.setPower(true);
+      curtain.setLevel(85);
+      curtain.setMode('采光拉开');
+    }
+    this.activeSceneId = '';
+    this.appendLog(LogSource.MANUAL, '沙盘直控 · 电动窗帘', `窗帘已切换为【${curtain.getSummaryText()}】`);
+    this.notifyChanged();
+    this.persistAsync();
+    return `电动窗帘：${curtain.getSummaryText()}`;
+  }
+
+  /**
+   * 离家无人状态下点击 3D 屋内：人物推门进客厅、玄关换鞋并同步红外为【有人】，立刻运行规则引擎（如暗光自动亮灯）
+   */
+  public notifyResidentEnteredHome(roomLabel: string): string {
+    const motion = this.getDeviceById('sensor_bedroom_motion');
+    const wasAway = !this.isHomeOccupied();
+    if (motion instanceof SensorDevice && motion.online && motion.value < 1) {
+      motion.updateReading(1);
+    }
+    if (this.activeSceneId === 'scene_away') {
+      this.activeSceneId = 'scene_home';
+    }
+    const now = Date.now();
+    const summary = RuleEngine.runCycle(this.rules, this.devices, now, true);
+    this.ingestCycleLogs(summary);
+    if (wasAway) {
+      const tip = summary.triggeredCount > 0
+        ? `住户推门归家前往${roomLabel}，红外转【有人】并触发 ${summary.triggeredCount} 条规则`
+        : `住户推门归家前往${roomLabel}，人体红外已同步为【有人】`;
+      this.butlerHeadline = '👟 推门归家 · 玄关换鞋入厅';
+      this.butlerNarration = tip;
+      this.appendLog(LogSource.SIMULATION, '沙盘互动 · 推门归家', tip);
+      this.recordLiveSnapshot(formatTimestamp(now));
+      this.notifyChanged();
+      this.persistAsync();
+      return tip;
+    }
+    this.notifyChanged();
+    return `正走往${roomLabel}`;
+  }
+
+  /**
+   * 夜间点击主卧大床躺平盖被后，自动熄灭全屋照明进入静音安睡
+   */
+  public completeSleepAutoLightsOff(): string {
+    const livingLight = this.getDeviceById('act_living_light');
+    const bedLight = this.getDeviceById('act_bedroom_light');
+    const studyLamp = this.getDeviceById('act_study_lamp');
+    const purifier = this.getDeviceById('act_bedroom_purifier');
+    if (livingLight instanceof ActuatorDevice && livingLight.online) { livingLight.setPower(false); }
+    if (bedLight instanceof ActuatorDevice && bedLight.online) { bedLight.setPower(false); }
+    if (studyLamp instanceof ActuatorDevice && studyLamp.online) { studyLamp.setPower(false); }
+    if (purifier instanceof ActuatorDevice && purifier.online) {
+      purifier.setPower(true);
+      purifier.setLevel(30);
+      purifier.setMode('睡眠静音');
+    }
+    this.activeSceneId = 'scene_sleep';
+    this.butlerHeadline = '🌙 已躺平盖被入睡 · 全屋自动熄灯';
+    this.butlerNarration = '客厅、书房与主卧灯光均已熄灭，净化器转入 30% 睡眠静音守夜。';
+    this.appendLog(LogSource.SCENE, '入眠自动熄灯', this.butlerNarration);
+    this.notifyChanged();
+    this.persistAsync();
+    return '已盖被入睡，全屋灯光自动熄灭';
   }
 
   public isHomeOccupied(): boolean {
@@ -557,13 +762,28 @@ export class SmartHomeStore {
         } else {
           motionHint = '（人体红外离线未更新）';
         }
-      } else if (targetScene.id === 'scene_home' || targetScene.id === 'scene_sleep') {
+        this.issueResidentCommand('outside', 'away');
+      } else if (targetScene.id === 'scene_home') {
         if (motionSensor.online) {
           motionSensor.updateReading(1);
           motionHint = '，人体红外已置为有人';
         } else {
           motionHint = '（人体红外离线未更新）';
         }
+        this.issueResidentCommand('living', 'sitting_sofa');
+      } else if (targetScene.id === 'scene_sleep') {
+        if (motionSensor.online) {
+          motionSensor.updateReading(1);
+          motionHint = '，人体红外已置为有人';
+        } else {
+          motionHint = '（人体红外离线未更新）';
+        }
+        const lightSensor = this.getDeviceById('sensor_living_light');
+        if (lightSensor instanceof SensorDevice && lightSensor.online) {
+          lightSensor.updateReading(26);
+        }
+        this.theaterClockOverride = '22:30';
+        this.issueResidentCommand('bedroom', 'sleeping_bed');
       }
     }
 
@@ -605,6 +825,9 @@ export class SmartHomeStore {
       if (smoke instanceof SensorDevice) {
         smoke.setOnline(true);
         smoke.updateReading(185);
+      }
+      if (this.isHomeOccupied()) {
+        this.issueResidentCommand('living', 'standing');
       }
       const summary = RuleEngine.runCycle(this.rules, this.devices, Date.now(), true);
       this.ingestCycleLogs(summary);
@@ -755,12 +978,17 @@ export class SmartHomeStore {
 
   /**
    * 启动“24h 智巢一天沉浸剧场”自动演播
-   * 核心闭环逻辑：若当前时段存在高温/烟雾/鸣笛告警，暂缓进入下一时段，持续物理降温排烟并由恢复规则自动消警后才继续推进！
+   * 每次自动演播都会动态生成随机气象日签；若当前时段存在高温/烟雾/鸣笛告警，暂缓进入下一时段，闭环消警后再推进至 22:30 熄灯入眠！
    */
-  public startDayTheater(): DayTheaterStatus {
+  public startDayTheater(rerollRandom: boolean = true): DayTheaterStatus {
     this.stopTimerLoop();
     this.simConfig.autoRunning = false;
     this.stopTheaterTimer();
+
+    if (rerollRandom) {
+      this.weatherProfileIndex = Math.floor(Math.random() * 3);
+      this.dailyWeatherPlan = SmartHomeStore.createWeatherPlan(this.weatherProfileIndex);
+    }
 
     this.theaterStage = 0;
     this.theaterCompleted = false;
@@ -770,13 +998,13 @@ export class SmartHomeStore {
 
     this.theaterTimerId = setInterval(() => {
       this.tickDayTheaterAuto();
-    }, 2400);
+    }, 2800);
 
     return this.getDayTheaterStatus();
   }
 
   /**
-   * 单次自动推进时钟：异常未消除前保持在当前时段执行物理消警，全部恢复安全后再进入下一时段直至圆满结束
+   * 单次自动推进时钟：异常未消除前保持在当前时段执行物理消警，全部恢复安全后再进入下一时段直至 22:30 熄灯安睡完成
    */
   public tickDayTheaterAuto(): DayTheaterStatus {
     if (this.hasPendingTheaterAnomaly()) {
@@ -785,8 +1013,11 @@ export class SmartHomeStore {
     }
 
     this.theaterMitigating = false;
-    if (this.theaterStage < 5) {
+    if (this.theaterStage < 6) {
       this.executeTheaterStage(this.theaterStage + 1);
+      if (this.theaterStage === 6) {
+        this.finishDayTheater();
+      }
     } else {
       this.finishDayTheater();
     }
@@ -794,14 +1025,14 @@ export class SmartHomeStore {
   }
 
   /**
-   * 判定当前是否仍存在未消除的异常状态（高温红标 >= 28℃、烟雾 > 35ppm、或声光报警仍处于鸣笛态）
+   * 判定当前是否仍存在未消除的异常状态（有人时高温红标 >= 28℃、烟雾 > 35ppm、或声光报警仍处于鸣笛态）
    */
   public hasPendingTheaterAnomaly(): boolean {
     if (this.getActiveAlertCount() > 0) {
       return true;
     }
     const temp = this.getDeviceById('sensor_living_temp');
-    if (temp instanceof SensorDevice && temp.online && temp.value >= 28.0) {
+    if (this.isHomeOccupied() && temp instanceof SensorDevice && temp.online && temp.value >= 28.0) {
       return true;
     }
     const smoke = this.getDeviceById('sensor_balcony_smoke');
@@ -831,7 +1062,7 @@ export class SmartHomeStore {
     if (smoke && smoke.online && smoke.value > 25) {
       const boost = (purifier && purifier.online && purifier.powerOn ? Math.round(purifier.levelValue * 0.6) : 20)
         + (curtain && curtain.online && curtain.powerOn && curtain.levelValue >= 80 ? 22 : 0);
-      smoke.updateReading(Math.max(22, smoke.value - Math.max(45, boost)));
+      smoke.updateReading(Math.max(22, smoke.value - Math.max(48, boost)));
     }
 
     const summary = RuleEngine.runCycle(this.rules, this.devices, Date.now(), true);
@@ -844,11 +1075,11 @@ export class SmartHomeStore {
 
     if (stillPending) {
       this.butlerHeadline = `🛡️ ${this.getCurrentVirtualTimeText()} 异常处置中（暂缓下一时段）`;
-      this.butlerNarration = `联动设备持续作业：客厅温度已降至 ${curTemp}℃、烟雾已降至 ${curSmoke}ppm（剩余 ${this.getActiveAlertCount()} 项红警），待全部消除后继续推进…`;
+      this.butlerNarration = `联动设备持续作业：室温降至 ${curTemp}℃、烟雾降至 ${curSmoke}ppm（剩余 ${this.getActiveAlertCount()} 项告警）…`;
     } else {
       this.theaterMitigating = false;
-      this.butlerHeadline = `✅ ${this.getCurrentVirtualTimeText()} 异常已全部闭环消除！`;
-      this.butlerNarration = `温度回落至 ${curTemp}℃、烟雾降至 ${curSmoke}ppm，自愈恢复规则已自动关闭警报并恢复静音，即将进入下一时段！`;
+      this.butlerHeadline = `✅ ${this.getCurrentVirtualTimeText()} 异常已闭环消除`;
+      this.butlerNarration = `室温回落至 ${curTemp}℃、烟雾降至 ${curSmoke}ppm，自愈规则已自动关闭警报，即将推进下一时段！`;
       this.appendLog(LogSource.RULE, `闭环消警完成 · ${this.getCurrentVirtualTimeText()}`, this.butlerNarration);
     }
 
@@ -862,12 +1093,12 @@ export class SmartHomeStore {
     this.theaterMitigating = false;
     this.theaterCompleted = true;
     this.theaterStage = 6;
-    this.theaterClockOverride = '22:00';
-    this.activeSceneId = 'scene_reset';
-    this.butlerHeadline = '✅ 24h 仿真已圆满完成 · 22:00 安心夜守';
-    this.butlerNarration = '今日 5 幕场景与全部高温/烟雾告警均已通过规则引擎与物理联动闭环消除，仿真正常结束！';
+    this.theaterClockOverride = '22:30';
+    this.activeSceneId = 'scene_sleep';
+    this.butlerHeadline = '🌙 22:30 深夜入眠 · 24h 仿真圆满完成';
+    this.butlerNarration = `今日【${this.dailyWeatherPlan.profileName}】全部 6 幕场景与异常均已闭环完成，全屋灯光熄灭静音守夜。`;
     this.appendLog(LogSource.SIMULATION, '24h 智巢一天仿真圆满结束', this.butlerNarration);
-    this.recordLiveSnapshot('22:00');
+    this.recordLiveSnapshot('22:30');
     this.notifyChanged();
     this.persistAsync();
   }
@@ -891,7 +1122,7 @@ export class SmartHomeStore {
     this.theaterRunning = false;
     this.theaterCompleted = false;
     this.theaterMitigating = false;
-    const nextStage = this.theaterStage >= 5 ? 1 : (this.theaterStage + 1);
+    const nextStage = this.theaterStage >= 6 ? 1 : (this.theaterStage + 1);
     this.executeTheaterStage(nextStage);
     return this.getDayTheaterStatus();
   }
@@ -904,7 +1135,7 @@ export class SmartHomeStore {
     this.theaterRunning = false;
     this.theaterCompleted = false;
     this.theaterMitigating = false;
-    const clamped = Math.max(1, Math.min(5, Math.round(stage)));
+    const clamped = Math.max(1, Math.min(6, Math.round(stage)));
     this.executeTheaterStage(clamped);
     return this.getDayTheaterStatus();
   }
@@ -947,13 +1178,16 @@ export class SmartHomeStore {
     const lock = this.getDeviceById('act_entry_lock') as ActuatorDevice | undefined;
     const siren = this.getDeviceById('act_balcony_siren') as ActuatorDevice | undefined;
 
+    const plan = this.dailyWeatherPlan;
+
     if (stage === 1) {
+      const slot = plan.s1;
       this.theaterClockOverride = '08:00';
       this.activeSceneId = 'scene_home';
-      if (temp) { temp.updateReading(24.2); }
-      if (humi) { humi.updateReading(56); }
-      if (light) { light.updateReading(460); }
-      if (smoke) { smoke.updateReading(16); }
+      if (temp) { temp.updateReading(slot.temp); }
+      if (humi) { humi.updateReading(slot.humi); }
+      if (light) { light.updateReading(slot.lux); }
+      if (smoke) { smoke.updateReading(slot.smoke); }
       if (motion) { motion.updateReading(1); }
 
       if (curtain) { curtain.setPower(true); curtain.setLevel(85); curtain.setMode('晨光采光'); }
@@ -965,73 +1199,134 @@ export class SmartHomeStore {
       if (siren) { siren.setPower(false); }
       if (lock) { lock.setPower(true); }
 
+      this.issueResidentCommand('living', 'sitting_sofa');
       const summary = RuleEngine.runCycle(this.rules, this.devices, Date.now(), true);
       this.ingestCycleLogs(summary);
-      this.butlerHeadline = '第 1/5 幕 · 08:00 清晨阳光唤醒';
-      this.butlerNarration = '晨光充沛(460lux)，电动窗帘拉开至 85% 自然采光，关闭夜间照明，全屋进入清晨低功耗舒适态。';
-      this.appendLog(LogSource.SCENE, '智巢剧场 · 08:00 清晨唤醒', this.butlerNarration);
+      this.butlerHeadline = `08:00 晨醒 (${slot.temp}℃ · ${slot.lux}lx)`;
+      this.butlerNarration = `窗帘拉开 85% 采光，住户起身落座客厅沙发（今日气象：${plan.profileName}）。`;
+      this.appendLog(LogSource.SCENE, '智巢剧场 · 08:00 晨醒', this.butlerNarration);
       this.recordLiveSnapshot('08:00');
     } else if (stage === 2) {
+      const slot = plan.s2;
       this.theaterClockOverride = '10:00';
       this.activeSceneId = 'scene_away';
       if (motion) { motion.updateReading(0); }
-      if (light) { light.updateReading(115); }
-      if (temp) { temp.updateReading(26.0); }
+      if (light) { light.updateReading(slot.lux); }
+      if (temp) { temp.updateReading(slot.temp); }
+      if (humi) { humi.updateReading(slot.humi); }
+      if (smoke) { smoke.updateReading(slot.smoke); }
       if (livingLight) { livingLight.setPower(false); }
       if (bedLight) { bedLight.setPower(false); }
       if (studyLamp) { studyLamp.setPower(false); }
       if (ac) { ac.setPower(false); }
-      if (curtain) { curtain.setPower(true); curtain.setLevel(40); curtain.setMode('半掩布防'); }
+      if (curtain) { curtain.setPower(true); curtain.setLevel(35); curtain.setMode('半掩布防'); }
+      if (purifier) { purifier.setPower(false); }
       if (lock) { lock.setPower(true); }
       if (siren) { siren.setPower(false); }
 
+      this.issueResidentCommand('outside', 'away');
       const summary = RuleEngine.runCycle(this.rules, this.devices, Date.now(), true);
       this.ingestCycleLogs(summary);
-      this.butlerHeadline = '第 2/5 幕 · 10:00 离家安防布控';
-      this.butlerNarration = '主人离家反锁门锁，红外同步为【无人】；虽遇阴云暗光(115lux)，AND 规则识别无人未误开照明！';
+      const ecoTip = slot.temp > 28
+        ? `虽室温 ${slot.temp}℃，但无人离家规则节能未误开空调！`
+        : `遇弱光 ${slot.lux}lx，AND 规则识别无人未误开照明。`;
+      this.butlerHeadline = '10:00 离家布防 · 玄关反锁';
+      this.butlerNarration = `住户从客厅玄关出门反锁门锁，红外置为【无人】；${ecoTip}`;
       this.appendLog(LogSource.SCENE, '智巢剧场 · 10:00 离家布防', this.butlerNarration);
       this.recordLiveSnapshot('10:00');
     } else if (stage === 3) {
+      const slot = plan.s3;
       this.theaterClockOverride = '14:00';
       this.activeSceneId = 'scene_home';
       if (motion) { motion.updateReading(1); }
-      if (temp) { temp.updateReading(31.6); }
-      if (humi) { humi.updateReading(46); }
-      if (light) { light.updateReading(680); }
+      if (temp) { temp.updateReading(slot.temp); }
+      if (humi) { humi.updateReading(slot.humi); }
+      if (light) { light.updateReading(slot.lux); }
+      if (smoke) { smoke.updateReading(slot.smoke); }
+      if (ac) { ac.setPower(false); }
+      if (purifier) { purifier.setPower(true); purifier.setLevel(50); }
 
+      this.issueResidentCommand('living', 'sitting_sofa');
       const summary = RuleEngine.runCycle(this.rules, this.devices, Date.now(), true);
       this.ingestCycleLogs(summary);
-      this.butlerHeadline = '第 3/5 幕 · 14:00 午归热浪联动';
-      this.butlerNarration = `主人中午归家【有人】且室温飙至 31.6℃，双条件命中(${summary.triggeredCount}条)：空调开启 24℃ 强力制冷，窗帘合拢 30% 遮阳，降温中…`;
-      this.appendLog(LogSource.SIMULATION, '智巢剧场 · 14:00 午归热浪', this.butlerNarration);
+      if (slot.temp > 28.0) {
+        this.butlerHeadline = `14:00 午归热浪 (${slot.temp}℃)`;
+        this.butlerNarration = `推门归家【有人】且随机高温 ${slot.temp}℃，规则命中(${summary.triggeredCount}条)：空调 24℃ 强力制冷、窗帘 30% 遮阳！`;
+      } else {
+        this.butlerHeadline = `14:00 午归舒爽 (${slot.temp}℃)`;
+        this.butlerNarration = `今日凉爽(${slot.temp}℃ ≤ 28℃)，规则引擎判定无需启动空调，保持自然通风节能待机。`;
+      }
+      this.appendLog(LogSource.SIMULATION, '智巢剧场 · 14:00 午归', this.butlerNarration);
       this.recordLiveSnapshot('14:00');
     } else if (stage === 4) {
+      const slot = plan.s4;
       this.theaterClockOverride = '19:00';
       this.activeSceneId = 'scene_home';
-      if (temp) { temp.updateReading(25.6); }
+      if (temp) { temp.updateReading(slot.temp); }
+      if (humi) { humi.updateReading(slot.humi); }
       if (ac) { ac.setPower(false); ac.setMode('舒适待机'); }
       if (motion) { motion.updateReading(1); }
-      if (light) { light.updateReading(62); }
+      if (light) { light.updateReading(slot.lux); }
+      if (smoke) { smoke.updateReading(slot.smoke); }
+      if (curtain) { curtain.setPower(true); curtain.setLevel(15); curtain.setMode('晚间遮私'); }
 
+      this.issueResidentCommand('study', 'sitting_desk');
       const summary = RuleEngine.runCycle(this.rules, this.devices, Date.now(), true);
       this.ingestCycleLogs(summary);
-      this.butlerHeadline = '第 4/5 幕 · 19:00 夜幕暗光迎宾';
-      this.butlerNarration = `室内【有人】且夜幕降临(62lux)，AND 双条件命中(${summary.triggeredCount}条)：客厅主灯 80% 与主卧暖光 45% 自动点亮！`;
-      this.appendLog(LogSource.SIMULATION, '智巢剧场 · 19:00 夜幕亮灯', this.butlerNarration);
+      // 19:00 为晚间书房办公时段：开启书房护眼灯，卧室灯保持待机（绝不七点上床）
+      if (studyLamp) { studyLamp.setPower(true); studyLamp.setLevel(85); studyLamp.setMode('晚间办公'); }
+      if (bedLight) { bedLight.setPower(false); }
+      this.butlerHeadline = `19:00 晚归办公 (${slot.lux}lx)`;
+      this.butlerNarration = `夜幕暗光(${slot.lux}lx)触发照明联动(${summary.triggeredCount}条)，住户进入左上独立书房开启护眼灯办公。`;
+      this.appendLog(LogSource.SIMULATION, '智巢剧场 · 19:00 书房办公', this.butlerNarration);
       this.recordLiveSnapshot('19:00');
-    } else {
+    } else if (stage === 5) {
+      const slot = plan.s5;
       this.theaterClockOverride = '21:00';
       this.activeSceneId = '';
       if (motion) { motion.updateReading(1); }
-      if (temp) { temp.updateReading(30.8); }
-      if (smoke) { smoke.updateReading(188); }
+      if (temp) { temp.updateReading(slot.temp); }
+      if (humi) { humi.updateReading(slot.humi); }
+      if (light) { light.updateReading(slot.lux); }
+      if (smoke) { smoke.updateReading(slot.smoke); }
+      if (studyLamp) { studyLamp.setPower(false); }
 
       const summary = RuleEngine.runCycle(this.rules, this.devices, Date.now(), true);
       this.ingestCycleLogs(summary);
-      this.butlerHeadline = '第 5/5 幕 · 21:00 并发险情与优先级仲裁';
-      this.butlerNarration = `阳台烟雾骤升至 188ppm 与高温并发！紧急规则优先拉响警报并锁定窗帘 100% 排烟，常规遮阳动作自动避让(${summary.conflictSkippedCount}项仲裁)，正在持续消警中…`;
-      this.appendLog(LogSource.SIMULATION, '智巢剧场 · 21:00 险情仲裁', this.butlerNarration);
+      if (slot.smoke >= 120) {
+        this.issueResidentCommand('living', 'standing');
+        this.butlerHeadline = `🔥 21:00 突发烟雾 ${slot.smoke}ppm · 优先仲裁`;
+        this.butlerNarration = `紧急规则优先鸣笛、净化器满载并锁死窗帘 100% 排烟（避让 ${summary.conflictSkippedCount} 项冲突），闭环消警中…`;
+      } else {
+        this.issueResidentCommand('living', 'sitting_sofa');
+        this.butlerHeadline = `21:00 晚间平稳 (${slot.smoke}ppm)`;
+        this.butlerNarration = `今晚空气洁净(${slot.smoke}ppm)、室温 ${slot.temp}℃，住户在客厅沙发休闲放松。`;
+      }
+      this.appendLog(LogSource.SIMULATION, '智巢剧场 · 21:00 晚间工况', this.butlerNarration);
       this.recordLiveSnapshot('21:00');
+    } else {
+      const slot = plan.s6;
+      this.theaterClockOverride = '22:30';
+      this.activeSceneId = 'scene_sleep';
+      if (motion) { motion.updateReading(1); }
+      if (temp) { temp.updateReading(slot.temp); }
+      if (humi) { humi.updateReading(slot.humi); }
+      if (light) { light.updateReading(slot.lux); }
+      if (smoke) { smoke.updateReading(slot.smoke); }
+      if (livingLight) { livingLight.setPower(false); }
+      if (studyLamp) { studyLamp.setPower(false); }
+      if (bedLight) { bedLight.setPower(false); }
+      if (ac) { ac.setPower(false); }
+      if (siren) { siren.setPower(false); }
+      if (curtain) { curtain.setPower(true); curtain.setLevel(5); curtain.setMode('遮光安睡'); }
+      if (purifier) { purifier.setPower(true); purifier.setLevel(30); purifier.setMode('睡眠静音'); }
+      if (lock) { lock.setPower(true); }
+
+      this.issueResidentCommand('bedroom', 'sleeping_bed');
+      this.butlerHeadline = '🌙 22:30 深夜入眠 · 全屋自动熄灯';
+      this.butlerNarration = '住户回主卧躺床盖被安睡，客厅/书房/主卧灯光全部自动熄灭，净化器静音守夜。';
+      this.appendLog(LogSource.SCENE, '智巢剧场 · 22:30 熄灯入眠', this.butlerNarration);
+      this.recordLiveSnapshot('22:30');
     }
 
     this.notifyChanged();
@@ -1049,10 +1344,15 @@ export class SmartHomeStore {
     this.stopTimerLoop();
     this.stopTheaterTimer();
     this.theaterRunning = false;
+    this.theaterCompleted = false;
+    this.theaterMitigating = false;
     this.theaterStage = 0;
     this.theaterClockOverride = '';
-    this.butlerHeadline = '智巢管家 · 待命守卫中';
-    this.butlerNarration = '点击下方“体验智巢一天”，可沉浸式观看清晨唤醒、离家布防、午后热浪、夜幕迎宾与险情仲裁全过程。';
+    this.weatherProfileIndex = 0;
+    this.dailyWeatherPlan = SmartHomeStore.createWeatherPlan(0);
+    this.issueResidentCommand('living', 'sitting_sofa');
+    this.butlerHeadline = '推门直入大客厅 · 智巢守卫中';
+    this.butlerNarration = '点击地板自由走动，点击沙发/大床/书桌/窗帘直接互动，或点「24h」体验随机气象仿真。';
     await this.persistence.clearAll();
     this.devices = DefaultDataFactory.createDefaultDevices();
     this.rules = DefaultDataFactory.createDefaultRules();

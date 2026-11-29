@@ -170,7 +170,7 @@ export class DefaultDataFactory {
       new ActuatorDevice(
         'act_entry_lock',
         '入户智能门锁',
-        RoomId.STUDY,
+        RoomId.LIVING_ROOM,
         DeviceKind.SMART_LOCK,
         true,
         1,
@@ -425,14 +425,14 @@ export class DefaultDataFactory {
       {
         id: 'scene_sleep',
         name: '睡眠模式',
-        description: '关客厅灯与台灯、遮光、空调26℃、卧室在位(有人)',
-        accentColor: '#722ED1',
+        description: '全屋熄灯、窗帘遮光、净化器静音守夜、反锁门锁',
+        accentColor: '#312E81',
         actions: [
           { id: 'ss_1', deviceId: 'act_living_light', targetPowerOn: false },
           { id: 'ss_2', deviceId: 'act_study_lamp', targetPowerOn: false },
-          { id: 'ss_3', deviceId: 'act_living_curtain', targetPowerOn: true, targetLevel: 5, targetMode: '遮光' },
-          { id: 'ss_4', deviceId: 'act_living_ac', targetPowerOn: true, targetLevel: 26, targetMode: '睡眠静音' },
-          { id: 'ss_5', deviceId: 'act_bedroom_light', targetPowerOn: true, targetLevel: 20, targetMode: '睡眠微光' },
+          { id: 'ss_3', deviceId: 'act_bedroom_light', targetPowerOn: false },
+          { id: 'ss_4', deviceId: 'act_living_curtain', targetPowerOn: true, targetLevel: 5, targetMode: '遮光' },
+          { id: 'ss_5', deviceId: 'act_bedroom_purifier', targetPowerOn: true, targetLevel: 30, targetMode: '睡眠静音' },
           { id: 'ss_6', deviceId: 'act_entry_lock', targetPowerOn: true }
         ]
       },
@@ -486,7 +486,7 @@ export class DefaultDataFactory {
         timeText: formatTimestamp(now),
         source: LogSource.SIMULATION,
         title: '智巢中枢初始化完成',
-        detail: '已加载 4 个房间、13 台虚拟设备及 4 条默认联动规则，持久化引擎就绪。'
+        detail: '已加载 4 个房间、13 台虚拟设备及 5 条默认联动规则，持久化引擎就绪。'
       }
     ];
   }
