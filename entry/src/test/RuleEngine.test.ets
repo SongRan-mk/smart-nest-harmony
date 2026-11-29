@@ -331,10 +331,12 @@ export default function ruleEngineTest() {
       expect(store.getCurrentVirtualTimeText()).assertEqual('08:00');
       expect(store.isHomeOccupied()).assertTrue();
 
-      // 第 2 幕：10:00 离家布防 -> 无人且未误开灯
+      // 第 2 幕：10:00 离家布防 -> 无人、保持白昼明亮(lux >= 200)且未误开灯
       const s2 = store.stepDayTheaterNext();
       expect(s2.stageIndex).assertEqual(2);
       expect(store.isHomeOccupied()).assertFalse();
+      const lightSensor = store.getDeviceById('sensor_living_light') as SensorDevice;
+      expect(lightSensor.value >= 200).assertTrue();
       const livingLight = store.getDeviceById('act_living_light') as ActuatorDevice;
       expect(livingLight.powerOn).assertFalse();
 
@@ -347,9 +349,10 @@ export default function ruleEngineTest() {
       expect(ac.levelValue).assertEqual(24);
       expect(curtain.levelValue).assertEqual(30);
 
-      // 第 4 幕：19:00 归家办公 -> 有人暗光亮灯且书房灯开启（绝非19点上床）
+      // 第 4 幕：19:00 入夜办公（14点午归后仍在室内，傍晚移步书房）-> 暗光亮灯且书房灯开启（绝非19点上床）
       const s4 = store.stepDayTheaterNext();
       expect(s4.stageIndex).assertEqual(4);
+      expect(s4.stageTag).assertEqual('19:00 办公');
       expect(store.isHomeOccupied()).assertTrue();
       const studyLamp = store.getDeviceById('act_study_lamp') as ActuatorDevice;
       const bedLight = store.getDeviceById('act_bedroom_light') as ActuatorDevice;

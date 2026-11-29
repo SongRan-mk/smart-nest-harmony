@@ -11,7 +11,41 @@ interface TheaterStepChip {
 }
 
 /**
- * 智居看板视图（3D 立体精装沙盘 C 位 + 精简顶栏 + 随机 24h 剧场 + 5合1传感微栏 + 8台极简瓷贴）
+ * 响应式 5 合 1 环境传感胶囊项（独立 @Component + @Prop，确保读数实时联动刷新）
+ */
+@Component
+struct SensorMiniItem {
+  @Prop label: string = '';
+  @Prop valText: string = '--';
+  @Prop isAlert: boolean = false;
+  @Prop isHighlightOk: boolean = false;
+  onTap: () => void = () => {};
+
+  build() {
+    Column({ space: 2 }) {
+      Text(this.label)
+        .fontSize(9.5)
+        .fontWeight(FontWeight.Medium)
+        .fontColor('#64748B')
+      Text(this.valText)
+        .fontSize(11.5)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.isAlert ? '#CF1322' : (this.isHighlightOk ? '#00A870' : '#0F172A'))
+        .maxLines(1)
+    }
+    .layoutWeight(1)
+    .padding({ top: 6, bottom: 6, left: 2, right: 2 })
+    .borderRadius(10)
+    .backgroundColor(this.isAlert ? '#FFF1F0' : '#F8FAFC')
+    .border({ width: 1, color: this.isAlert ? '#FFA39E' : '#00000000' })
+    .onClick(() => {
+      this.onTap();
+    })
+  }
+}
+
+/**
+ * 智居看板视图（首屏大尺寸 3D 精装沙盘 + 随机 24h 六幕剧场 + 快捷情景 + 5合1传感微栏；下滑展示8台极简家电磁贴）
  */
 @Component
 export struct DashboardView {
@@ -47,7 +81,7 @@ export struct DashboardView {
     { idx: 1, label: '08晨醒' },
     { idx: 2, label: '10离家' },
     { idx: 3, label: '14午归' },
-    { idx: 4, label: '19归家' },
+    { idx: 4, label: '19办公' },
     { idx: 5, label: '21晚间' },
     { idx: 6, label: '22睡眠' }
   ];
@@ -149,33 +183,10 @@ export struct DashboardView {
     return this.homeOccupied ? '居家守卫' : '离家布防';
   }
 
-  @Builder
-  private SensorMiniPill(label: string, valText: string, isAlert: boolean, isHighlightOk: boolean, sensorId: string) {
-    Column({ space: 2 }) {
-      Text(label)
-        .fontSize(9.5)
-        .fontWeight(FontWeight.Medium)
-        .fontColor('#64748B')
-      Text(valText)
-        .fontSize(11.5)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(isAlert ? '#CF1322' : (isHighlightOk ? '#00A870' : '#0F172A'))
-        .maxLines(1)
-    }
-    .layoutWeight(1)
-    .padding({ top: 5, bottom: 5, left: 2, right: 2 })
-    .borderRadius(10)
-    .backgroundColor(isAlert ? '#FFF1F0' : '#F8FAFC')
-    .border({ width: 1, color: isAlert ? '#FFA39E' : '#00000000' })
-    .onClick(() => {
-      this.openDeviceDetail(sensorId);
-    })
-  }
-
   build() {
     Scroll() {
       Column({ space: 10 }) {
-        // 1. 极简顶栏（原大蓝卡直接浓缩成 3 枚微胶囊，首屏空间全交给 3D 沙盘）
+        // 1. 极简顶栏（首屏最大空间让位给放大后的 3D 沙盘）
         Row() {
           Column({ space: 1 }) {
             Text('智巢中枢')
@@ -228,7 +239,7 @@ export struct DashboardView {
           }
         }
         .width('100%')
-        .padding({ top: 4 })
+        .padding({ left: 2, right: 2, top: 4 })
 
         // 1.5 紧急告警一键解除条（仅在告警时浮现）
         if (this.alertCount > 0) {
@@ -258,7 +269,7 @@ export struct DashboardView {
           .border({ width: 1, color: '#FFA39E' })
         }
 
-        // 2. C 位 3D 精装立体沙盘 + 单行状态字幕 + 6幕随机气象 24h 播放条（一体化卡片）
+        // 2. 放大版 C 位 3D 精装立体沙盘 + 单行状态字幕 + 随机气象 24h 六幕播放条
         Column() {
           HomeFloorPlan({
             revision: this.revision,
@@ -291,7 +302,7 @@ export struct DashboardView {
             }
           })
 
-          // 独立极简单行状态条（绝不遮挡 3D 画面）
+          // 独立极简单行状态条
           Row({ space: 8 }) {
             Text(this.tickerText)
               .fontSize(11)
@@ -401,7 +412,7 @@ export struct DashboardView {
           Button('🏠 回家')
             .type(ButtonType.Normal)
             .layoutWeight(1)
-            .height(34)
+            .height(35)
             .borderRadius(12)
             .fontSize(11.5)
             .fontWeight(FontWeight.Bold)
@@ -415,7 +426,7 @@ export struct DashboardView {
           Button('🌙 睡眠')
             .type(ButtonType.Normal)
             .layoutWeight(1)
-            .height(34)
+            .height(35)
             .borderRadius(12)
             .fontSize(11.5)
             .fontWeight(FontWeight.Bold)
@@ -429,7 +440,7 @@ export struct DashboardView {
           Button('🛡 离家')
             .type(ButtonType.Normal)
             .layoutWeight(1)
-            .height(34)
+            .height(35)
             .borderRadius(12)
             .fontSize(11.5)
             .fontWeight(FontWeight.Bold)
@@ -443,7 +454,7 @@ export struct DashboardView {
           Button('🔥 烟雾')
             .type(ButtonType.Normal)
             .layoutWeight(1)
-            .height(34)
+            .height(35)
             .borderRadius(12)
             .fontSize(11.5)
             .fontWeight(FontWeight.Bold)
@@ -456,13 +467,43 @@ export struct DashboardView {
         }
         .width('100%')
 
-        // 4. 5 合 1 环境传感微胶囊栏（取代原 5 张大传感卡，点击任意胶囊进入详情滑块调参）
+        // 4. 5 合 1 响应式环境传感微胶囊栏（首屏底部收尾，点击任意胶囊直达详情调参页）
         Row({ space: 5 }) {
-          this.SensorMiniPill('室温', this.primaryTempText, this.primaryTempValue > 28, false, 'sensor_living_temp')
-          this.SensorMiniPill('湿度', this.primaryHumiText, false, false, 'sensor_living_humi')
-          this.SensorMiniPill('光照', this.primaryLuxText, false, false, 'sensor_living_light')
-          this.SensorMiniPill('在位', this.homeOccupied ? '有人' : '无人', false, this.homeOccupied, 'sensor_bedroom_motion')
-          this.SensorMiniPill('烟雾', this.primarySmokeText, this.primarySmokeValue >= 120, false, 'sensor_balcony_smoke')
+          SensorMiniItem({
+            label: '室温',
+            valText: this.primaryTempText,
+            isAlert: this.primaryTempValue > 28,
+            isHighlightOk: false,
+            onTap: () => { this.openDeviceDetail('sensor_living_temp'); }
+          })
+          SensorMiniItem({
+            label: '湿度',
+            valText: this.primaryHumiText,
+            isAlert: false,
+            isHighlightOk: false,
+            onTap: () => { this.openDeviceDetail('sensor_living_humi'); }
+          })
+          SensorMiniItem({
+            label: '光照',
+            valText: this.primaryLuxText,
+            isAlert: false,
+            isHighlightOk: false,
+            onTap: () => { this.openDeviceDetail('sensor_living_light'); }
+          })
+          SensorMiniItem({
+            label: '在位',
+            valText: this.homeOccupied ? '有人' : '无人',
+            isAlert: false,
+            isHighlightOk: this.homeOccupied,
+            onTap: () => { this.openDeviceDetail('sensor_bedroom_motion'); }
+          })
+          SensorMiniItem({
+            label: '烟雾',
+            valText: this.primarySmokeText,
+            isAlert: this.primarySmokeValue >= 120,
+            isHighlightOk: false,
+            onTap: () => { this.openDeviceDetail('sensor_balcony_smoke'); }
+          })
         }
         .width('100%')
         .padding(6)
@@ -470,7 +511,7 @@ export struct DashboardView {
         .borderRadius(14)
         .border({ width: 1, color: '#E8EEF6' })
 
-        // 5. 房间筛选栏 + 8 台家电极简双列图标瓷贴
+        // 5. 下滑控制器区：房间筛选栏 + 8 台家电极简双列图标瓷贴
         Row() {
           Row({ space: 5 }) {
             ForEach(this.store.getRooms(), (room: RoomInfo) => {
@@ -497,6 +538,7 @@ export struct DashboardView {
             .fontColor('#64748B')
         }
         .width('100%')
+        .margin({ top: 4 })
 
         GridRow({ columns: 2, gutter: { x: 8, y: 8 } }) {
           ForEach(this.filteredActuators, (dev: ActuatorDevice) => {
@@ -524,10 +566,10 @@ export struct DashboardView {
           }, (dev: ActuatorDevice) => `${dev.id}_${this.revision}`)
         }
         .width('100%')
-        .padding({ bottom: 16 })
+        .padding({ bottom: 18 })
       }
       .width('100%')
-      .padding({ left: 14, right: 14, top: 6, bottom: 14 })
+      .padding({ left: 10, right: 10, top: 4, bottom: 14 })
     }
     .scrollBar(BarState.Off)
     .width('100%')

@@ -17,7 +17,14 @@ interface SmokeParticle {
   size: number;
 }
 
-type SpriteKey = 'idle' | 'walkF1' | 'walkF2' | 'walkB1' | 'sitSofa' | 'sitDesk' | 'sleepBed';
+type SpriteKey = 'idle' | 'walkF1' | 'walkF2' | 'walkB0' | 'walkB1' | 'walkB2' | 'sitSofa' | 'sitDesk' | 'sleepBed';
+
+// 原始 1200x896 逻辑坐标（渲染与点击经 mapX/mapY 自动精确映射至放大后的 960x960 1:1 舞台）
+const CROP_X0: number = 0.105;
+const CROP_W: number = 0.840;
+const PAD_TOP_PX: number = 56;
+const SRC_H_PX: number = 896;
+const OUT_H_PX: number = 1008;
 
 const NODE_OUTSIDE: Point2D = { x: 0.762, y: 0.718 };
 const NODE_ENTRY_IN: Point2D = { x: 0.688, y: 0.662 };
@@ -35,10 +42,45 @@ const NODE_BALC_DOOR: Point2D = { x: 0.662, y: 0.455 };
 const NODE_BALC_SPOT: Point2D = { x: 0.782, y: 0.425 };
 
 /**
- * 智巢 3D 立体精装全屋数字孪生沙盘组件（推门见厅版）
- * 底层：日/夜双版 3D 精装户型硬件淡入淡出
+ * 响应式悬浮玻璃设备控制微标（独立 @Component + @Prop，确保 ArkUI 状态变更实时刷新）
+ */
+@Component
+struct FloorStatusPill {
+  @Prop label: string = '';
+  @Prop leftPct: string = '50%';
+  @Prop topPct: string = '50%';
+  @Prop active: boolean = false;
+  @Prop darkAmbient: boolean = false;
+  @Prop activeBg: string = '#EB1677FF';
+  @Prop activeFg: string = '#FFFFFF';
+  onTap: () => void = () => {};
+
+  build() {
+    Text(this.label)
+      .fontSize(10)
+      .fontWeight(FontWeight.Bold)
+      .fontColor(this.active ? this.activeFg : (this.darkAmbient ? '#E2E8F0' : '#334155'))
+      .backgroundColor(this.active ? this.activeBg : (this.darkAmbient ? '#CC0F172A' : '#E6FFFFFF'))
+      .padding({ left: 8, right: 8, top: 3.5, bottom: 3.5 })
+      .borderRadius(12)
+      .border({
+        width: 1,
+        color: this.active ? '#66FFFFFF' : '#6694A3B8'
+      })
+      .shadow({ radius: 5, color: '#220F172A', offsetX: 0, offsetY: 2 })
+      .position({ x: this.leftPct, y: this.topPct })
+      .markAnchor({ x: '50%', y: '50%' })
+      .onClick(() => {
+        this.onTap();
+      })
+  }
+}
+
+/**
+ * 智巢 3D 立体精装全屋数字孪生沙盘组件（放大 1:1 推门见厅版）
+ * 底层：日/夜双版 3D 精装户型硬件淡入淡出（960x960 紧致放大构图）
  * 中层：ArkUI Canvas 实时渲染暖光照明、空调冷风、电动窗帘、阳台烟雾、净化器波纹与地面投影
- * 上层：同源 3D 渲染级拟人住户（支持四向迈步、沙发小憩、书桌办公、主卧躺平盖被与情绪气泡）+ 悬浮玻璃微标
+ * 上层：预加载全套前后交替迈步 3D 拟人住户精灵（零解码卡顿，双脚真实左右交替）+ 响应式玻璃微标
  */
 @Component
 export struct HomeFloorPlan {
@@ -51,9 +93,9 @@ export struct HomeFloorPlan {
   onSleepLightsOff: () => void = () => {};
   onLocalTip: (msg: string) => void = () => {};
 
-  // 舞台尺寸（vp）
-  @State stageW: number = 340;
-  @State stageH: number = 254;
+  // 舞台尺寸（vp，1:1 正方放大舞台）
+  @State stageW: number = 360;
+  @State stageH: number = 360;
 
   // 环境与设备实时状态
   @State virtualTime: string = '08:00';
@@ -120,6 +162,22 @@ export struct HomeFloorPlan {
 
   private acParticles: AcParticle[] = [];
   private smokeParticles: SmokeParticle[] = [];
+
+  private mapX(nx: number): number {
+    return (nx - CROP_X0) / CROP_W;
+  }
+
+  private mapY(ny: number): number {
+    return (ny * SRC_H_PX + PAD_TOP_PX) / OUT_H_PX;
+  }
+
+  private unmapX(sx: number): number {
+    return sx * CROP_W + CROP_X0;
+  }
+
+  private unmapY(sy: number): number {
+    return (sy * OUT_H_PX - PAD_TOP_PX) / SRC_H_PX;
+  }
 
   aboutToAppear(): void {
     this.acParticles = [];
@@ -220,7 +278,6 @@ export struct HomeFloorPlan {
       this.showMood('😌 凉爽舒适', false, 2.8);
     }
 
-    // 响应来自 Store（情景切换、突发演练、24h剧场）的住户目标指令
     const cmd = this.store.getResidentCommand();
     if (this.lastCmdSeq !== -1 && cmd.seq !== this.lastCmdSeq) {
       this.lastCmdSeq = cmd.seq;
@@ -397,23 +454,24 @@ export struct HomeFloorPlan {
       return;
     }
 
-    const facingBack = this.dirY < -0.15;
+    const facingBack = this.dirY < -0.12;
     if (!moving) {
-      this.resSprite = facingBack ? 'walkB1' : 'idle';
+      this.resSprite = facingBack ? 'walkB0' : 'idle';
       this.resFlipX = facingBack ? (this.dirX > 0) : (this.dirX < 0);
       this.resTiltDeg = 0;
       this.resBobVp = Math.sin(this.animTime * 2.0) * 0.5;
       return;
     }
 
+    // 真实四拍交替迈步循环：左脚迈出 -> 并步过渡 -> 右脚迈出 -> 并步过渡（前后双向完整支持）
     const stepIdx = Math.floor((this.walkPhase / Math.PI) * 2) % 4;
-    this.resBobVp = Math.abs(Math.sin(this.walkPhase)) * 2.4;
+    this.resBobVp = Math.abs(Math.sin(this.walkPhase)) * 2.6;
     if (facingBack) {
-      this.resSprite = 'walkB1';
+      this.resSprite = (stepIdx === 0) ? 'walkB1' : ((stepIdx === 2) ? 'walkB2' : 'walkB0');
       this.resFlipX = this.dirX > 0;
-      this.resTiltDeg = Math.sin(this.walkPhase) * 2.6;
+      this.resTiltDeg = Math.sin(this.walkPhase) * 2.2;
     } else {
-      this.resSprite = (stepIdx === 1) ? 'walkF1' : ((stepIdx === 3) ? 'walkF2' : 'idle');
+      this.resSprite = (stepIdx === 0) ? 'walkF1' : ((stepIdx === 2) ? 'walkF2' : 'idle');
       this.resFlipX = this.dirX < 0;
       this.resTiltDeg = Math.sin(this.walkPhase) * 2.0;
     }
@@ -441,7 +499,6 @@ export struct HomeFloorPlan {
       }
     }
 
-    // 实时同步持续告警微气泡
     if (this.balconySmoke >= 120 || this.sirenOn) {
       this.moodText = '😷 阳台有烟!';
       this.moodDanger = true;
@@ -458,7 +515,7 @@ export struct HomeFloorPlan {
       const dx = next.x - this.resX;
       const dy = next.y - this.resY;
       const dist = Math.hypot(dx, dy);
-      const speed = 0.0068;
+      const speed = 0.0058;
 
       if (dist > 0.001) {
         this.dirX = dx / dist;
@@ -470,7 +527,6 @@ export struct HomeFloorPlan {
         this.resY = next.y;
         this.waypoints.shift();
 
-        // 玄关鞋柜旁拟人微停顿：进门换鞋 / 出门反锁
         const atEntry = Math.hypot(this.resX - NODE_ENTRY_IN.x, this.resY - NODE_ENTRY_IN.y) < 0.016;
         if (atEntry && this.waypoints.length > 0) {
           this.pauseTimer = 0.48;
@@ -488,7 +544,7 @@ export struct HomeFloorPlan {
       } else {
         this.resX += (dx / dist) * speed;
         this.resY += (dy / dist) * speed;
-        this.walkPhase += 0.28;
+        this.walkPhase += 0.34;
         isMoving = true;
       }
     }
@@ -503,91 +559,69 @@ export struct HomeFloorPlan {
     }
   }
 
-  private getDaySpriteResource(): Resource {
-    switch (this.resSprite) {
-      case 'walkF1': return $r('app.media.char_walk_f1');
-      case 'walkF2': return $r('app.media.char_walk_f2');
-      case 'walkB1': return $r('app.media.char_walk_b1');
-      case 'sitSofa': return $r('app.media.char_sit_sofa');
-      case 'sitDesk': return $r('app.media.char_sit_desk');
-      case 'sleepBed': return $r('app.media.char_sleep_bed');
-      default: return $r('app.media.char_idle');
-    }
-  }
-
-  private getDarkSpriteResource(): Resource {
-    switch (this.resSprite) {
-      case 'walkF1': return $r('app.media.char_walk_f1_dark');
-      case 'walkF2': return $r('app.media.char_walk_f2_dark');
-      case 'walkB1': return $r('app.media.char_walk_b1_dark');
-      case 'sitSofa': return $r('app.media.char_sit_sofa_dark');
-      case 'sitDesk': return $r('app.media.char_sit_desk_dark');
-      case 'sleepBed': return $r('app.media.char_sleep_bed_dark');
-      default: return $r('app.media.char_idle_dark');
-    }
+  private getHouseHeightVp(): number {
+    return this.stageH * (SRC_H_PX / OUT_H_PX);
   }
 
   private getCharWidthVp(): number {
     const h = this.getCharHeightVp();
-    switch (this.resSprite) {
-      case 'sleepBed': return this.stageW * 0.22;
-      case 'sitDesk': return h * (156 / 260);
-      case 'sitSofa': return h * (130 / 260);
-      case 'walkF1': return h * (117 / 260);
-      case 'walkF2': return h * (116 / 260);
-      case 'walkB1': return h * (108 / 260);
-      default: return h * (79 / 260);
+    if (this.resSprite === 'sleepBed') {
+      return this.stageW * (0.22 / CROP_W);
     }
+    if (this.resSprite === 'sitDesk') {
+      return h * (156 / 260);
+    }
+    if (this.resSprite === 'sitSofa') {
+      return h * (130 / 260);
+    }
+    // 走路/站立态统一固定外框宽度，切换交替脚步帧零布局抖动
+    return h * (134 / 260);
   }
 
   private getCharHeightVp(): number {
     if (this.resSprite === 'sleepBed') {
-      return this.stageW * 0.22 * (200 / 240);
+      return this.stageW * (0.22 / CROP_W) * (200 / 240);
     }
+    const hh = this.getHouseHeightVp();
     if (this.resSprite === 'sitSofa') {
-      return this.stageH * 0.175;
+      return hh * 0.175;
     }
     if (this.resSprite === 'sitDesk') {
-      return this.stageH * 0.168;
+      return hh * 0.168;
     }
-    return this.stageH * 0.195;
+    return hh * 0.195;
   }
 
   private getCharLeftVp(): number {
     const w = this.getCharWidthVp();
+    const sx = this.mapX(this.resX) * this.stageW;
     if (this.resSprite === 'sleepBed') {
-      // 精灵内部枕头中心位于 (76/240, 66/200)
-      return this.resX * this.stageW - w * (76 / 240);
+      return sx - w * (76 / 240);
     }
-    const xOff = this.resSprite === 'sitSofa' ? 3 : (this.resSprite === 'sitDesk' ? -1 : 0);
-    return this.resX * this.stageW + xOff - w / 2;
+    const xOff = this.resSprite === 'sitSofa' ? 3.5 : (this.resSprite === 'sitDesk' ? -1 : 0);
+    return sx + xOff - w / 2;
   }
 
   private getCharTopVp(): number {
     const h = this.getCharHeightVp();
+    const sy = this.mapY(this.resY) * this.stageH;
     if (this.resSprite === 'sleepBed') {
-      return this.resY * this.stageH - h * (66 / 200);
+      return sy - h * (66 / 200);
     }
-    const yOff = this.resSprite === 'sitSofa' ? 12 : (this.resSprite === 'sitDesk' ? 10 : 2);
-    return this.resY * this.stageH + yOff - h - this.resBobVp;
+    const yOff = this.resSprite === 'sitSofa' ? 14 : (this.resSprite === 'sitDesk' ? 11 : 2);
+    return sy + yOff - h - this.resBobVp;
   }
 
   private clampVal(v: number, lo: number, hi: number): number {
     return Math.max(lo, Math.min(hi, v));
   }
 
-  /**
-   * 处理用户在 3D 沙盘上的直接点击：
-   * 1. 点击客厅通阳台落地窗/窗帘 → 直接切换电动窗帘开合
-   * 2. 点击大床 / 沙发 / 书房电脑桌 → 走过去执行卧床安睡 / 沙发小憩 / 书桌办公姿态
-   * 3. 点击任意房间空地板 → 点哪走哪（若当前处于离家状态，先从防盗门推门入厅换鞋，并触发规则引擎！）
-   */
   private handleStageTap(tapX: number, tapY: number): void {
     if (this.stageW <= 0 || this.stageH <= 0) {
       return;
     }
-    const nx = tapX / this.stageW;
-    const ny = tapY / this.stageH;
+    const nx = this.unmapX(tapX / this.stageW);
+    const ny = this.unmapY(tapY / this.stageH);
 
     if (nx < 0.15 || nx > 0.87 || ny < 0.17 || ny > 0.84) {
       return;
@@ -689,16 +723,17 @@ export struct HomeFloorPlan {
   }
 
   private drawWarmGlow(w: number, h: number, nx: number, ny: number, rx: number, ry: number, intensity: number): void {
-    const gx = nx * w;
-    const gy = ny * h;
-    const rad = rx * w;
-    const grad = this.ctx.createRadialGradient(gx, gy, 2, gx, gy, rad);
+    const gx = this.mapX(nx) * w;
+    const gy = this.mapY(ny) * h;
+    const radX = (rx / CROP_W) * w;
+    const radY = (ry * (SRC_H_PX / OUT_H_PX)) * h;
+    const grad = this.ctx.createRadialGradient(gx, gy, 2, gx, gy, radX);
     grad.addColorStop(0, `rgba(255, 224, 130, ${intensity})`);
     grad.addColorStop(0.55, `rgba(255, 196, 77, ${intensity * 0.42})`);
     grad.addColorStop(1, 'rgba(255, 196, 77, 0)');
     this.ctx.fillStyle = grad;
     this.ctx.beginPath();
-    this.ctx.ellipse(gx, gy, rx * w, ry * h, 0, 0, Math.PI * 2);
+    this.ctx.ellipse(gx, gy, radX, radY, 0, 0, Math.PI * 2);
     this.ctx.fill();
   }
 
@@ -710,7 +745,7 @@ export struct HomeFloorPlan {
     }
 
     this.ctx.clearRect(0, 0, w, h);
-    const s = w / 460;
+    const s = w / 390;
     const dark = this.isDarkAmbient();
 
     // 1. 三房间独立暖光光晕
@@ -731,14 +766,14 @@ export struct HomeFloorPlan {
     if (closedFrac > 0.08) {
       const half = Math.min(0.49, closedFrac * 0.48);
       const drawDrape = (f1: number, f2: number): void => {
-        const x1 = (0.590 + (0.726 - 0.590) * f1) * w;
-        const y1 = (0.232 + (0.340 - 0.232) * f1) * h;
-        const x2 = (0.590 + (0.726 - 0.590) * f2) * w;
-        const y2 = (0.232 + (0.340 - 0.232) * f2) * h;
-        const x3 = (0.590 + (0.726 - 0.590) * f2) * w;
-        const y3 = (0.405 + (0.505 - 0.405) * f2) * h;
-        const x4 = (0.590 + (0.726 - 0.590) * f1) * w;
-        const y4 = (0.405 + (0.505 - 0.405) * f1) * h;
+        const x1 = this.mapX(0.590 + (0.726 - 0.590) * f1) * w;
+        const y1 = this.mapY(0.232 + (0.340 - 0.232) * f1) * h;
+        const x2 = this.mapX(0.590 + (0.726 - 0.590) * f2) * w;
+        const y2 = this.mapY(0.232 + (0.340 - 0.232) * f2) * h;
+        const x3 = this.mapX(0.590 + (0.726 - 0.590) * f2) * w;
+        const y3 = this.mapY(0.405 + (0.505 - 0.405) * f2) * h;
+        const x4 = this.mapX(0.590 + (0.726 - 0.590) * f1) * w;
+        const y4 = this.mapY(0.405 + (0.505 - 0.405) * f1) * h;
         this.ctx.beginPath();
         this.ctx.moveTo(x1, y1);
         this.ctx.lineTo(x2, y2);
@@ -754,18 +789,18 @@ export struct HomeFloorPlan {
 
     // 3. 客厅挂机空调动态蓝色冷风气流
     if (this.livingAcOn) {
-      const ox = 0.496 * w;
-      const oy = 0.286 * h;
+      const ox = this.mapX(0.496) * w;
+      const oy = this.mapY(0.286) * h;
       this.ctx.beginPath();
-      this.ctx.arc(0.518 * w, 0.268 * h, 2.4 * s, 0, Math.PI * 2);
+      this.ctx.arc(this.mapX(0.518) * w, this.mapY(0.268) * h, 2.4 * s, 0, Math.PI * 2);
       this.ctx.fillStyle = '#38BDF8';
       this.ctx.fill();
 
       for (let i = 0; i < this.acParticles.length; i++) {
         const p = this.acParticles[i];
         const prog = (p.p + this.animTime * 0.48) % 1;
-        const px = ox + prog * 0.125 * w + p.lane * 8 * s * (0.4 + prog);
-        const py = oy + prog * 0.145 * h + Math.sin(prog * 6 + p.lane) * 3.5 * s;
+        const px = ox + prog * (0.125 / CROP_W) * w + p.lane * 8 * s * (0.4 + prog);
+        const py = oy + prog * (0.145 * SRC_H_PX / OUT_H_PX) * h + Math.sin(prog * 6 + p.lane) * 3.5 * s;
         const alpha = Math.sin(prog * Math.PI) * 0.85;
         this.ctx.beginPath();
         this.ctx.moveTo(px - 5 * s, py - 5 * s);
@@ -779,8 +814,8 @@ export struct HomeFloorPlan {
 
     // 4. 主卧圆柱净化器青绿气流波纹
     if (this.purifierOn) {
-      const px = 0.371 * w;
-      const py = 0.765 * h;
+      const px = this.mapX(0.371) * w;
+      const py = this.mapY(0.765) * h;
       this.ctx.beginPath();
       this.ctx.ellipse(px, py, 6.2 * s, 3.2 * s, 0, 0, Math.PI * 2);
       this.ctx.strokeStyle = '#34D399';
@@ -801,21 +836,21 @@ export struct HomeFloorPlan {
     // 5. 阳台动态上升烟雾 + 声光报警红圈
     if (this.balconySmoke >= 80 || this.sirenOn) {
       const intensity = Math.max(this.sirenOn ? 0.65 : 0, Math.min(1, (this.balconySmoke - 60) / 110));
-      const bx = 0.76 * w;
-      const by = 0.39 * h;
+      const bx = this.mapX(0.76) * w;
+      const by = this.mapY(0.39) * h;
       const flash = 0.5 + 0.5 * Math.sin(this.animTime * 6.5);
 
       if (this.balconySmoke >= 120 || this.sirenOn) {
-        const bg = this.ctx.createRadialGradient(bx, by, 4, bx, by, 0.14 * w);
+        const bg = this.ctx.createRadialGradient(bx, by, 4, bx, by, (0.14 / CROP_W) * w);
         bg.addColorStop(0, `rgba(239, 68, 68, ${(0.24 + flash * 0.22) * intensity})`);
         bg.addColorStop(1, 'rgba(239, 68, 68, 0)');
         this.ctx.fillStyle = bg;
         this.ctx.beginPath();
-        this.ctx.ellipse(bx, by, 0.14 * w, 0.10 * h, 0, 0, Math.PI * 2);
+        this.ctx.ellipse(bx, by, (0.14 / CROP_W) * w, (0.10 * SRC_H_PX / OUT_H_PX) * h, 0, 0, Math.PI * 2);
         this.ctx.fill();
 
-        const ax = 0.715 * w;
-        const ay = 0.295 * h;
+        const ax = this.mapX(0.715) * w;
+        const ay = this.mapY(0.295) * h;
         const ap = (this.animTime * 1.6) % 1;
         this.ctx.beginPath();
         this.ctx.arc(ax, ay, (4 + ap * 15) * s, 0, Math.PI * 2);
@@ -832,8 +867,8 @@ export struct HomeFloorPlan {
         for (let i = 0; i < this.smokeParticles.length; i++) {
           const p = this.smokeParticles[i];
           const prog = (p.p + this.animTime * 0.34) % 1;
-          const sx = (0.765 + p.dx * 0.08 + Math.sin(prog * 5 + p.dx * 4) * 0.014) * w;
-          const sy = (0.42 - prog * 0.19) * h;
+          const sx = this.mapX(0.765 + p.dx * 0.08 + Math.sin(prog * 5 + p.dx * 4) * 0.014) * w;
+          const sy = this.mapY(0.42 - prog * 0.19) * h;
           const rad = (7 + prog * 17) * p.size * s;
           const sg = this.ctx.createRadialGradient(sx, sy, 1, sx, sy, rad);
           const a = Math.sin(prog * Math.PI) * 0.50 * intensity;
@@ -849,10 +884,10 @@ export struct HomeFloorPlan {
     }
 
     // 6. 入户防盗门智能门锁状态灯
-    const lx = 0.736 * w;
-    const ly = 0.642 * h;
+    const lx = this.mapX(0.736) * w;
+    const ly = this.mapY(0.642) * h;
     this.ctx.beginPath();
-    this.ctx.arc(lx, ly, 4.0 * s, 0, Math.PI * 2);
+    this.ctx.arc(lx, ly, 4.2 * s, 0, Math.PI * 2);
     this.ctx.fillStyle = !this.entryLockOnline ? '#94A3B8' : (this.entryLockOn ? '#10B981' : '#F97316');
     this.ctx.fill();
     this.ctx.strokeStyle = '#FFFFFF';
@@ -861,8 +896,8 @@ export struct HomeFloorPlan {
 
     // 7. 自由点走落点波纹
     if (this.clickMarkerLife > 0.02) {
-      const mx = this.clickMarkerX * w;
-      const my = this.clickMarkerY * h;
+      const mx = this.mapX(this.clickMarkerX) * w;
+      const my = this.mapY(this.clickMarkerY) * h;
       const ring = 1 - this.clickMarkerLife;
       this.ctx.beginPath();
       this.ctx.ellipse(mx, my, (6 + ring * 16) * s, (3.2 + ring * 8.5) * s, 0, 0, Math.PI * 2);
@@ -873,8 +908,8 @@ export struct HomeFloorPlan {
 
     // 8. 住户脚底柔和阴影 + 红外感知微环（或睡眠 zZ 气泡）
     if (this.resAlpha > 0.05) {
-      const rx = this.resX * w;
-      const ry = this.resY * h;
+      const rx = this.mapX(this.resX) * w;
+      const ry = this.mapY(this.resY) * h;
       if (this.resPose === 'sleeping_bed') {
         for (let i = 0; i < 2; i++) {
           const zp = (this.animTime * 0.36 + i * 0.5) % 1;
@@ -901,30 +936,9 @@ export struct HomeFloorPlan {
     }
   }
 
-  @Builder
-  private FloatingPill(label: string, leftPct: string, topPct: string, active: boolean, activeBg: string, activeFg: string, onTap: () => void) {
-    Text(label)
-      .fontSize(9.5)
-      .fontWeight(FontWeight.Bold)
-      .fontColor(active ? activeFg : (this.isDarkAmbient() ? '#E2E8F0' : '#334155'))
-      .backgroundColor(active ? activeBg : (this.isDarkAmbient() ? '#CC0F172A' : '#E0FFFFFF'))
-      .padding({ left: 7, right: 7, top: 3, bottom: 3 })
-      .borderRadius(12)
-      .border({
-        width: 1,
-        color: active ? '#66FFFFFF' : '#6694A3B8'
-      })
-      .shadow({ radius: 5, color: '#220F172A', offsetX: 0, offsetY: 2 })
-      .position({ x: leftPct, y: topPct })
-      .markAnchor({ x: '50%', y: '50%' })
-      .onClick(() => {
-        onTap();
-      })
-  }
-
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      // 底层 1：3D 日间精装户型渲染
+      // 底层 1：3D 日间精装户型渲染（紧致放大 960x960）
       Image($r('app.media.smart_home_3d_day'))
         .width('100%')
         .height('100%')
@@ -948,50 +962,128 @@ export struct HomeFloorPlan {
           this.drawVfxCanvas();
         })
 
-      // 角色层：同源 3D 渲染级拟人住户（日/夜双图叠加硬件加速，零白边）
-      if (this.resAlpha > 0.02) {
+      // 角色层：全套走路/姿态精灵常驻预加载（零解码延迟，双脚真实四拍交替迈步）
+      Stack({ alignContent: Alignment.Bottom }) {
+        // 1. 站立/并步过渡 (idle)
         Stack() {
-          Image(this.getDaySpriteResource())
-            .width('100%')
-            .height('100%')
-            .objectFit(ImageFit.Contain)
-          Image(this.getDarkSpriteResource())
-            .width('100%')
-            .height('100%')
-            .objectFit(ImageFit.Contain)
+          Image($r('app.media.char_idle')).width('100%').height('100%').objectFit(ImageFit.Contain)
+          Image($r('app.media.char_idle_dark')).width('100%').height('100%').objectFit(ImageFit.Contain)
             .opacity(this.getDarkSpriteOpacity())
         }
-        .width(this.getCharWidthVp())
-        .height(this.getCharHeightVp())
-        .position({ x: this.getCharLeftVp(), y: this.getCharTopVp() })
-        .scale({
-          x: this.resFlipX ? -1 : 1,
-          y: this.resSprite === 'sleepBed' ? this.bedBreathScale : 1
-        })
-        .rotate({ angle: this.resTiltDeg })
-        .opacity(this.resAlpha)
-        .hitTestBehavior(HitTestMode.None)
+        .width(this.getCharHeightVp() * (79 / 260))
+        .height('100%')
+        .opacity(this.resSprite === 'idle' ? 1 : 0)
+
+        // 2. 正向迈步 A (walkF1: 右脚前左脚后)
+        Stack() {
+          Image($r('app.media.char_walk_f1')).width('100%').height('100%').objectFit(ImageFit.Contain)
+          Image($r('app.media.char_walk_f1_dark')).width('100%').height('100%').objectFit(ImageFit.Contain)
+            .opacity(this.getDarkSpriteOpacity())
+        }
+        .width(this.getCharHeightVp() * (117 / 260))
+        .height('100%')
+        .opacity(this.resSprite === 'walkF1' ? 1 : 0)
+
+        // 3. 正向迈步 B (walkF2: 左脚前右脚后交替)
+        Stack() {
+          Image($r('app.media.char_walk_f2')).width('100%').height('100%').objectFit(ImageFit.Contain)
+          Image($r('app.media.char_walk_f2_dark')).width('100%').height('100%').objectFit(ImageFit.Contain)
+            .opacity(this.getDarkSpriteOpacity())
+        }
+        .width(this.getCharHeightVp() * (134 / 260))
+        .height('100%')
+        .opacity(this.resSprite === 'walkF2' ? 1 : 0)
+
+        // 4. 背向并步过渡 (walkB0)
+        Stack() {
+          Image($r('app.media.char_walk_b0')).width('100%').height('100%').objectFit(ImageFit.Contain)
+          Image($r('app.media.char_walk_b0_dark')).width('100%').height('100%').objectFit(ImageFit.Contain)
+            .opacity(this.getDarkSpriteOpacity())
+        }
+        .width(this.getCharHeightVp() * (116 / 260))
+        .height('100%')
+        .opacity(this.resSprite === 'walkB0' ? 1 : 0)
+
+        // 5. 背向迈步 A (walkB1: 左脚前右脚后)
+        Stack() {
+          Image($r('app.media.char_walk_b1')).width('100%').height('100%').objectFit(ImageFit.Contain)
+          Image($r('app.media.char_walk_b1_dark')).width('100%').height('100%').objectFit(ImageFit.Contain)
+            .opacity(this.getDarkSpriteOpacity())
+        }
+        .width(this.getCharHeightVp() * (108 / 260))
+        .height('100%')
+        .opacity(this.resSprite === 'walkB1' ? 1 : 0)
+
+        // 6. 背向迈步 B (walkB2: 右脚前左脚后交替)
+        Stack() {
+          Image($r('app.media.char_walk_b2')).width('100%').height('100%').objectFit(ImageFit.Contain)
+          Image($r('app.media.char_walk_b2_dark')).width('100%').height('100%').objectFit(ImageFit.Contain)
+            .opacity(this.getDarkSpriteOpacity())
+        }
+        .width(this.getCharHeightVp() * (116 / 260))
+        .height('100%')
+        .opacity(this.resSprite === 'walkB2' ? 1 : 0)
+
+        // 7. 沙发落座
+        Stack() {
+          Image($r('app.media.char_sit_sofa')).width('100%').height('100%').objectFit(ImageFit.Contain)
+          Image($r('app.media.char_sit_sofa_dark')).width('100%').height('100%').objectFit(ImageFit.Contain)
+            .opacity(this.getDarkSpriteOpacity())
+        }
+        .width('100%')
+        .height('100%')
+        .opacity(this.resSprite === 'sitSofa' ? 1 : 0)
+
+        // 8. 书房办公
+        Stack() {
+          Image($r('app.media.char_sit_desk')).width('100%').height('100%').objectFit(ImageFit.Contain)
+          Image($r('app.media.char_sit_desk_dark')).width('100%').height('100%').objectFit(ImageFit.Contain)
+            .opacity(this.getDarkSpriteOpacity())
+        }
+        .width('100%')
+        .height('100%')
+        .opacity(this.resSprite === 'sitDesk' ? 1 : 0)
+
+        // 9. 主卧躺平盖被安睡
+        Stack() {
+          Image($r('app.media.char_sleep_bed')).width('100%').height('100%').objectFit(ImageFit.Contain)
+          Image($r('app.media.char_sleep_bed_dark')).width('100%').height('100%').objectFit(ImageFit.Contain)
+            .opacity(this.getDarkSpriteOpacity())
+        }
+        .width('100%')
+        .height('100%')
+        .opacity(this.resSprite === 'sleepBed' ? 1 : 0)
       }
+      .width(this.getCharWidthVp())
+      .height(this.getCharHeightVp())
+      .position({ x: this.getCharLeftVp(), y: this.getCharTopVp() })
+      .scale({
+        x: this.resFlipX ? -1 : 1,
+        y: this.resSprite === 'sleepBed' ? this.bedBreathScale : 1
+      })
+      .rotate({ angle: this.resTiltDeg })
+      .opacity(this.resAlpha)
+      .hitTestBehavior(HitTestMode.None)
 
       // 拟人情绪微气泡（玄关换鞋/锁门/高温/舒适/烟雾）
       if (this.moodText.length > 0 && this.resAlpha > 0.25) {
         Text(this.moodText)
-          .fontSize(9.5)
+          .fontSize(10)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.moodDanger ? '#FFFFFF' : (this.isDarkAmbient() ? '#F8FAFC' : '#1E293B'))
           .backgroundColor(this.moodDanger ? '#EBFF4D4F' : (this.isDarkAmbient() ? '#E61E293B' : '#F2FFFFFF'))
-          .padding({ left: 7, right: 7, top: 3, bottom: 3 })
+          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
           .borderRadius(10)
           .border({ width: 1, color: this.moodDanger ? '#FCA5A5' : '#6694A3B8' })
           .position({
-            x: this.resX * this.stageW,
-            y: Math.max(18, this.getCharTopVp() - 12)
+            x: this.mapX(this.resX) * this.stageW,
+            y: Math.max(22, this.getCharTopVp() - 12)
           })
           .markAnchor({ x: '50%', y: '100%' })
           .hitTestBehavior(HitTestMode.None)
       }
 
-      // 透明交互点击层（支持点击地板自由走动、点沙发/床/书桌互动、点落地窗直接开关窗帘）
+      // 透明交互点击层（点击地板自由走动、点沙发/床/书桌互动、点落地窗直接开关窗帘）
       Row()
         .width('100%')
         .height('100%')
@@ -1003,70 +1095,105 @@ export struct HomeFloorPlan {
       // 顶部极简环境微标
       Row() {
         Text(`${this.virtualTime} · ${Math.round(this.livingLux)}lx`)
-          .fontSize(10)
+          .fontSize(10.5)
           .fontWeight(FontWeight.Bold)
           .fontColor('#F8FAFC')
           .backgroundColor('#990F172A')
-          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          .padding({ left: 9, right: 9, top: 3.5, bottom: 3.5 })
           .borderRadius(12)
         Blank()
         Text(this.bedroomMotion >= 1 ? this.currentRoomLabel : '离家无人')
-          .fontSize(10)
+          .fontSize(10.5)
           .fontWeight(FontWeight.Bold)
           .fontColor('#F8FAFC')
           .backgroundColor('#990F172A')
-          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          .padding({ left: 9, right: 9, top: 3.5, bottom: 3.5 })
           .borderRadius(12)
       }
       .width('100%')
-      .padding({ left: 9, right: 9, top: 8 })
+      .padding({ left: 10, right: 10, top: 9 })
       .hitTestBehavior(HitTestMode.None)
 
-      // 7 枚极简悬浮玻璃设备控制点（精准错开家具与人物头顶）
-      this.FloatingPill(
-        !this.studyLampOnline ? '书房灯离线' : (this.studyLampOn ? '💡 书房灯' : '书房灯 关'),
-        '21%', '19%', this.studyLampOn, '#F0FEF3C7', '#92400E',
-        () => { this.onToggleActuator('act_study_lamp'); }
-      )
+      // 7 枚响应式独立 @Component 玻璃微标（状态变更 100% 实时同步刷新）
+      FloorStatusPill({
+        label: !this.studyLampOnline ? '书房灯离线' : (this.studyLampOn ? '💡 书房灯' : '书房灯 关'),
+        leftPct: '18%',
+        topPct: '21%',
+        active: this.studyLampOn,
+        darkAmbient: this.isDarkAmbient(),
+        activeBg: '#F0FEF3C7',
+        activeFg: '#92400E',
+        onTap: () => { this.onToggleActuator('act_study_lamp'); }
+      })
 
-      this.FloatingPill(
-        !this.livingAcOnline ? '空调离线' : (this.livingAcOn ? `❄ ${this.livingAcLevel}℃` : '空调 关'),
-        '48%', '19%', this.livingAcOn, '#EB1677FF', '#FFFFFF',
-        () => { this.onToggleActuator('act_living_ac'); }
-      )
+      FloorStatusPill({
+        label: !this.livingAcOnline ? '空调离线' : (this.livingAcOn ? `❄ ${this.livingAcLevel}℃` : '空调 关'),
+        leftPct: '46%',
+        topPct: '22%',
+        active: this.livingAcOn,
+        darkAmbient: this.isDarkAmbient(),
+        activeBg: '#EB1677FF',
+        activeFg: '#FFFFFF',
+        onTap: () => { this.onToggleActuator('act_living_ac'); }
+      })
 
-      this.FloatingPill(
-        (this.balconySmoke >= 120 || this.sirenOn) ? `🔥 ${Math.round(this.balconySmoke)}ppm` : `阳台 ${Math.round(this.balconySmoke)}ppm`,
-        '80%', '24%', this.balconySmoke >= 120 || this.sirenOn, '#EBFF4D4F', '#FFFFFF',
-        () => { this.onSelectDevice('sensor_balcony_smoke'); }
-      )
+      FloorStatusPill({
+        label: (this.balconySmoke >= 120 || this.sirenOn) ? `🔥 ${Math.round(this.balconySmoke)}ppm` : `阳台 ${Math.round(this.balconySmoke)}ppm`,
+        leftPct: '82%',
+        topPct: '27%',
+        active: this.balconySmoke >= 120 || this.sirenOn,
+        darkAmbient: this.isDarkAmbient(),
+        activeBg: '#EBFF4D4F',
+        activeFg: '#FFFFFF',
+        onTap: () => { this.onSelectDevice('sensor_balcony_smoke'); }
+      })
 
-      this.FloatingPill(
-        !this.livingLightOnline ? '客厅灯离线' : (this.livingLightOn ? '💡 客厅灯' : '客厅灯 关'),
-        '62%', '35%', this.livingLightOn, '#F0FEF3C7', '#92400E',
-        () => { this.onToggleActuator('act_living_light'); }
-      )
+      FloorStatusPill({
+        label: !this.livingLightOnline ? '客厅灯离线' : (this.livingLightOn ? '💡 客厅灯' : '客厅灯 关'),
+        leftPct: '62%',
+        topPct: '37%',
+        active: this.livingLightOn,
+        darkAmbient: this.isDarkAmbient(),
+        activeBg: '#F0FEF3C7',
+        activeFg: '#92400E',
+        onTap: () => { this.onToggleActuator('act_living_light'); }
+      })
 
-      this.FloatingPill(
-        !this.bedroomLightOnline ? '床头灯离线' : (this.bedroomLightOn ? '💡 床头灯' : '床头灯 关'),
-        '16%', '63%', this.bedroomLightOn, '#F0FEF3C7', '#92400E',
-        () => { this.onToggleActuator('act_bedroom_light'); }
-      )
+      FloorStatusPill({
+        label: !this.bedroomLightOnline ? '床头灯离线' : (this.bedroomLightOn ? '💡 床头灯' : '床头灯 关'),
+        leftPct: '15%',
+        topPct: '61%',
+        active: this.bedroomLightOn,
+        darkAmbient: this.isDarkAmbient(),
+        activeBg: '#F0FEF3C7',
+        activeFg: '#92400E',
+        onTap: () => { this.onToggleActuator('act_bedroom_light'); }
+      })
 
-      this.FloatingPill(
-        !this.purifierOnline ? '净化离线' : (this.purifierOn ? `🌀 净化 ${this.purifierLevel}%` : '净化 关'),
-        '41%', '87%', this.purifierOn, '#EB00B578', '#FFFFFF',
-        () => { this.onToggleActuator('act_bedroom_purifier'); }
-      )
+      FloorStatusPill({
+        label: !this.purifierOnline ? '净化离线' : (this.purifierOn ? `🌀 净化 ${this.purifierLevel}%` : '净化 关'),
+        leftPct: '37%',
+        topPct: '84%',
+        active: this.purifierOn,
+        darkAmbient: this.isDarkAmbient(),
+        activeBg: '#EB00B578',
+        activeFg: '#FFFFFF',
+        onTap: () => { this.onToggleActuator('act_bedroom_purifier'); }
+      })
 
-      this.FloatingPill(
-        !this.entryLockOnline ? '门锁离线' : (this.entryLockOn ? '🔒 已锁' : '🔓 未锁'),
-        '85%', '67%', this.entryLockOnline, this.entryLockOn ? '#EB00B578' : '#EBFA8C16', '#FFFFFF',
-        () => { this.onToggleActuator('act_entry_lock'); }
-      )
+      FloorStatusPill({
+        label: !this.entryLockOnline ? '门锁离线' : (this.entryLockOn ? '🔒 已锁' : '🔓 未锁'),
+        leftPct: '85%',
+        topPct: '65%',
+        active: this.entryLockOnline,
+        darkAmbient: this.isDarkAmbient(),
+        activeBg: this.entryLockOn ? '#EB00B578' : '#EBFA8C16',
+        activeFg: '#FFFFFF',
+        onTap: () => { this.onToggleActuator('act_entry_lock'); }
+      })
     }
     .width('100%')
-    .aspectRatio(1200 / 896)
+    .aspectRatio(1.0)
     .clip(true)
     .onAreaChange((_oldArea: Area, newArea: Area) => {
       const w = Number(newArea.width);

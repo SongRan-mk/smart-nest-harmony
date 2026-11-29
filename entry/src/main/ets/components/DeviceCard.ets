@@ -52,12 +52,12 @@ export struct DeviceCard {
       return `开度 ${this.primaryValue}`;
     }
     if (this.deviceKind === DeviceKind.AIR_CONDITIONER) {
-      return `制冷 ${this.primaryValue} · ${this.effectiveWatts}W`;
+      return `${this.primaryValue} · ${this.effectiveWatts}W`;
     }
     if (this.deviceKind === DeviceKind.AIR_PURIFIER) {
-      return `档位 ${this.primaryValue} · ${this.effectiveWatts}W`;
+      return `${this.primaryValue} · ${this.effectiveWatts}W`;
     }
-    return `亮度 ${this.primaryValue} · ${this.effectiveWatts}W`;
+    return `${this.primaryValue} · ${this.effectiveWatts}W`;
   }
 
   private getSymbolResource(): Resource {

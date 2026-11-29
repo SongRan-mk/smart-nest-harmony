@@ -389,7 +389,7 @@ export class SmartHomeStore {
   }
 
   public getDayTheaterStatus(): DayTheaterStatus {
-    const tags: string[] = ['待命', '08:00 晨醒', '10:00 离家', '14:00 午归', '19:00 归家', '21:00 晚间', '22:30 睡眠'];
+    const tags: string[] = ['待命', '08:00 晨醒', '10:00 离家', '14:00 午归', '19:00 办公', '21:00 晚间', '22:30 睡眠'];
     const idx = (this.theaterStage >= 0 && this.theaterStage < tags.length) ? this.theaterStage : 0;
     return {
       running: this.theaterRunning,
@@ -432,7 +432,7 @@ export class SmartHomeStore {
         profileIndex: 1,
         profileName: '多云凉爽 · 平稳安宁',
         s1: { temp: SmartHomeStore.randRange(21.6, 23.4, 1), humi: 58, lux: Math.round(SmartHomeStore.randRange(320, 460, 0)), smoke: Math.round(SmartHomeStore.randRange(12, 18, 0)) },
-        s2: { temp: SmartHomeStore.randRange(24.0, 26.2, 1), humi: 55, lux: Math.round(SmartHomeStore.randRange(110, 145, 0)), smoke: Math.round(SmartHomeStore.randRange(12, 18, 0)) },
+        s2: { temp: SmartHomeStore.randRange(24.0, 26.2, 1), humi: 55, lux: Math.round(SmartHomeStore.randRange(320, 440, 0)), smoke: Math.round(SmartHomeStore.randRange(12, 18, 0)) },
         s3: { temp: SmartHomeStore.randRange(25.2, 27.4, 1), humi: 52, lux: Math.round(SmartHomeStore.randRange(360, 520, 0)), smoke: Math.round(SmartHomeStore.randRange(14, 20, 0)) },
         s4: { temp: SmartHomeStore.randRange(23.8, 25.6, 1), humi: 56, lux: Math.round(SmartHomeStore.randRange(46, 92, 0)), smoke: Math.round(SmartHomeStore.randRange(14, 22, 0)) },
         s5: { temp: SmartHomeStore.randRange(24.2, 26.4, 1), humi: 58, lux: Math.round(SmartHomeStore.randRange(30, 62, 0)), smoke: Math.round(SmartHomeStore.randRange(15, 26, 0)) },
@@ -445,7 +445,7 @@ export class SmartHomeStore {
         profileIndex: 2,
         profileName: '阴天闷热 · 晚间险情',
         s1: { temp: SmartHomeStore.randRange(22.8, 24.4, 1), humi: 64, lux: Math.round(SmartHomeStore.randRange(210, 290, 0)), smoke: Math.round(SmartHomeStore.randRange(13, 20, 0)) },
-        s2: { temp: SmartHomeStore.randRange(28.4, 30.2, 1), humi: 60, lux: Math.round(SmartHomeStore.randRange(105, 138, 0)), smoke: Math.round(SmartHomeStore.randRange(14, 20, 0)) },
+        s2: { temp: SmartHomeStore.randRange(28.4, 30.2, 1), humi: 60, lux: Math.round(SmartHomeStore.randRange(240, 340, 0)), smoke: Math.round(SmartHomeStore.randRange(14, 20, 0)) },
         s3: { temp: SmartHomeStore.randRange(29.0, 31.4, 1), humi: 58, lux: Math.round(SmartHomeStore.randRange(260, 380, 0)), smoke: Math.round(SmartHomeStore.randRange(15, 22, 0)) },
         s4: { temp: SmartHomeStore.randRange(25.2, 26.8, 1), humi: 60, lux: Math.round(SmartHomeStore.randRange(40, 78, 0)), smoke: Math.round(SmartHomeStore.randRange(15, 22, 0)) },
         s5: { temp: SmartHomeStore.randRange(29.2, 30.8, 1), humi: 56, lux: Math.round(SmartHomeStore.randRange(26, 55, 0)), smoke: Math.round(SmartHomeStore.randRange(142, 178, 0)) },
@@ -457,7 +457,7 @@ export class SmartHomeStore {
       profileIndex: 0,
       profileName: '晴热午后 · 晚间炊烟',
       s1: { temp: SmartHomeStore.randRange(23.4, 25.2, 1), humi: 54, lux: Math.round(SmartHomeStore.randRange(460, 640, 0)), smoke: Math.round(SmartHomeStore.randRange(12, 19, 0)) },
-      s2: { temp: SmartHomeStore.randRange(26.2, 29.2, 1), humi: 50, lux: Math.round(SmartHomeStore.randRange(105, 138, 0)), smoke: Math.round(SmartHomeStore.randRange(12, 18, 0)) },
+      s2: { temp: SmartHomeStore.randRange(26.2, 29.2, 1), humi: 50, lux: Math.round(SmartHomeStore.randRange(420, 580, 0)), smoke: Math.round(SmartHomeStore.randRange(12, 18, 0)) },
       s3: { temp: SmartHomeStore.randRange(30.2, 32.8, 1), humi: 46, lux: Math.round(SmartHomeStore.randRange(580, 760, 0)), smoke: Math.round(SmartHomeStore.randRange(14, 22, 0)) },
       s4: { temp: SmartHomeStore.randRange(24.8, 26.6, 1), humi: 52, lux: Math.round(SmartHomeStore.randRange(45, 86, 0)), smoke: Math.round(SmartHomeStore.randRange(14, 22, 0)) },
       s5: { temp: SmartHomeStore.randRange(29.8, 31.6, 1), humi: 48, lux: Math.round(SmartHomeStore.randRange(28, 58, 0)), smoke: Math.round(SmartHomeStore.randRange(158, 196, 0)) },
@@ -1228,9 +1228,9 @@ export class SmartHomeStore {
       const summary = RuleEngine.runCycle(this.rules, this.devices, Date.now(), true);
       this.ingestCycleLogs(summary);
       const ecoTip = slot.temp > 28
-        ? `虽室温 ${slot.temp}℃，但无人离家规则节能未误开空调！`
-        : `遇弱光 ${slot.lux}lx，AND 规则识别无人未误开照明。`;
-      this.butlerHeadline = '10:00 离家布防 · 玄关反锁';
+        ? `白天室温达 ${slot.temp}℃(${slot.lux}lx)，但无人离家规则节能未误开空调！`
+        : `日间光照 ${slot.lux}lx，全屋布防节能待机，未误开照明与空调。`;
+      this.butlerHeadline = `10:00 离家布防 · 白天节能 (${slot.lux}lx)`;
       this.butlerNarration = `住户从客厅玄关出门反锁门锁，红外置为【无人】；${ecoTip}`;
       this.appendLog(LogSource.SCENE, '智巢剧场 · 10:00 离家布防', this.butlerNarration);
       this.recordLiveSnapshot('10:00');
@@ -1273,12 +1273,12 @@ export class SmartHomeStore {
       this.issueResidentCommand('study', 'sitting_desk');
       const summary = RuleEngine.runCycle(this.rules, this.devices, Date.now(), true);
       this.ingestCycleLogs(summary);
-      // 19:00 为晚间书房办公时段：开启书房护眼灯，卧室灯保持待机（绝不七点上床）
+      // 19:00 为傍晚入夜书房办公时段（14:00 午归后仍在室内）：从客厅移步书房开灯办公，主卧熄灯节能
       if (studyLamp) { studyLamp.setPower(true); studyLamp.setLevel(85); studyLamp.setMode('晚间办公'); }
       if (bedLight) { bedLight.setPower(false); }
-      this.butlerHeadline = `19:00 晚归办公 (${slot.lux}lx)`;
-      this.butlerNarration = `夜幕暗光(${slot.lux}lx)触发照明联动(${summary.triggeredCount}条)，住户进入左上独立书房开启护眼灯办公。`;
-      this.appendLog(LogSource.SIMULATION, '智巢剧场 · 19:00 书房办公', this.butlerNarration);
+      this.butlerHeadline = `19:00 入夜办公 (${slot.lux}lx)`;
+      this.butlerNarration = `傍晚天色入夜(${slot.lux}lx)，住户从客厅移步左上独立书房办公，暗光联动开启照明(${summary.triggeredCount}条)。`;
+      this.appendLog(LogSource.SIMULATION, '智巢剧场 · 19:00 入夜办公', this.butlerNarration);
       this.recordLiveSnapshot('19:00');
     } else if (stage === 5) {
       const slot = plan.s5;
