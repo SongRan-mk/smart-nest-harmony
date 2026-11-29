@@ -17,7 +17,7 @@ interface SmokeParticle {
   size: number;
 }
 
-type SpriteKey = 'idle' | 'walkF1' | 'walkF2' | 'walkB0' | 'walkB1' | 'walkB2' | 'sitSofa' | 'sitDesk' | 'sleepBed';
+type SpriteKey = 'idle' | 'walkF1' | 'walkF2' | 'walkB0' | 'walkB1' | 'walkB2' | 'sitSofa' | 'sitDesk' | 'sleepBed' | 'smoke1' | 'smoke2';
 
 // 原始 1200x896 逻辑坐标（渲染与点击经 mapX/mapY 自动精确映射至放大后的 960x960 1:1 舞台）
 const CROP_X0: number = 0.105;
@@ -40,6 +40,8 @@ const NODE_BED_SIDE: Point2D = { x: 0.425, y: 0.705 };
 const NODE_BED_LIE: Point2D = { x: 0.272, y: 0.598 };
 const NODE_BALC_DOOR: Point2D = { x: 0.662, y: 0.455 };
 const NODE_BALC_SPOT: Point2D = { x: 0.782, y: 0.425 };
+const NODE_SMOKE_CHECK: Point2D = { x: 0.618, y: 0.482 };
+const NODE_SAFE_PURIFIER: Point2D = { x: 0.486, y: 0.618 };
 
 /**
  * 响应式悬浮玻璃设备控制微标（独立 @Component + @Prop，确保 ArkUI 状态变更实时刷新）
@@ -159,6 +161,10 @@ export struct HomeFloorPlan {
   private clickMarkerX: number = 0;
   private clickMarkerY: number = 0;
   private clickMarkerLife: number = 0;
+  private smokeAlertActive: boolean = false;
+  private smokeActionPhase: number = 0;
+  private smokePhaseTimer: number = 0;
+  private userOverrodeSmokeMove: boolean = false;
 
   private acParticles: AcParticle[] = [];
   private smokeParticles: SmokeParticle[] = [];
@@ -278,18 +284,55 @@ export struct HomeFloorPlan {
       this.showMood('😌 凉爽舒适', false, 2.8);
     }
 
+    const smokeNow = this.balconySmoke >= 120 || this.sirenOn;
+    const isHomeNow = this.bedroomMotion >= 1 && this.targetRoom !== 'outside' && this.resPose !== 'away';
+
     const cmd = this.store.getResidentCommand();
+    let handledCmd = false;
     if (this.lastCmdSeq !== -1 && cmd.seq !== this.lastCmdSeq) {
       this.lastCmdSeq = cmd.seq;
+      handledCmd = true;
       const anchor = this.getDefaultAnchor(cmd.room, cmd.pose);
       this.pendingLightsOff = (cmd.pose === 'sleeping_bed' && this.isDarkAmbient());
+      if (cmd.pose === 'smoke_alert') {
+        this.smokeAlertActive = true;
+        this.smokeActionPhase = 1;
+        this.smokePhaseTimer = 0;
+        this.userOverrodeSmokeMove = false;
+        this.showMood('🚨 发现阳台浓烟！', true, 1.8);
+      } else if (!smokeNow || cmd.pose === 'away' || cmd.pose === 'sleeping_bed') {
+        this.smokeAlertActive = false;
+        this.smokeActionPhase = 0;
+      }
       this.routeResidentTo(cmd.room, anchor.x, anchor.y, cmd.pose);
+    }
+
+    // 响应手动拉高烟雾传感器或自愈消警：自动触发应急动作 / 烟散后松一口气回沙发
+    if (smokeNow && !this.smokeAlertActive && isHomeNow && !handledCmd) {
+      this.smokeAlertActive = true;
+      this.smokeActionPhase = 1;
+      this.smokePhaseTimer = 0;
+      this.userOverrodeSmokeMove = false;
+      this.showMood('🚨 发现阳台浓烟！', true, 1.8);
+      this.routeResidentTo('living', NODE_SMOKE_CHECK.x, NODE_SMOKE_CHECK.y, 'smoke_alert');
+    } else if (!smokeNow && this.smokeAlertActive) {
+      this.smokeAlertActive = false;
+      this.smokeActionPhase = 0;
+      this.smokePhaseTimer = 0;
+      this.userOverrodeSmokeMove = false;
+      if (isHomeNow && !handledCmd) {
+        this.showMood('😮‍💨 烟雾散了，安全了！', false, 2.8);
+        this.routeResidentTo('living', NODE_SOFA_SEAT.x, NODE_SOFA_SEAT.y, 'sitting_sofa');
+      }
     }
   }
 
   private getDefaultAnchor(room: ResidentRoom, pose: ResidentPose): Point2D {
     if (room === 'outside' || pose === 'away') {
       return NODE_OUTSIDE;
+    }
+    if (pose === 'smoke_alert') {
+      return NODE_SMOKE_CHECK;
     }
     if (room === 'bedroom') {
       return pose === 'sleeping_bed' ? NODE_BED_LIE : NODE_BED_SIDE;
@@ -508,6 +551,15 @@ export struct HomeFloorPlan {
       this.resBobVp = Math.sin(this.animTime * 6.5) * 0.35;
       return;
     }
+    if (this.resPose === 'smoke_alert') {
+      // 烟雾应急动作：手持手机查看告警 + 另一只手快速上下挥手扇烟
+      const waveHigh = Math.floor(this.animTime * 4.6) % 2 === 0;
+      this.resSprite = waveHigh ? 'smoke1' : 'smoke2';
+      this.resFlipX = false; // 始终面向右上阳台烟雾源挥手查看
+      this.resTiltDeg = waveHigh ? 1.8 : -1.2;
+      this.resBobVp = Math.abs(Math.sin(this.animTime * 9.0)) * 1.4;
+      return;
+    }
 
     const facingBack = this.dirY < -0.12;
     if (!moving) {
@@ -554,10 +606,46 @@ export struct HomeFloorPlan {
       }
     }
 
-    if (this.balconySmoke >= 120 || this.sirenOn) {
-      this.moodText = '😷 阳台有烟!';
-      this.moodDanger = true;
-      this.moodTimer = 0.5;
+    const smokeEmergency = this.balconySmoke >= 120 || this.sirenOn;
+    if (smokeEmergency && this.bedroomMotion >= 1 && this.resPose !== 'away') {
+      if (this.resPose === 'smoke_alert' && !this.userOverrodeSmokeMove) {
+        this.smokePhaseTimer += 0.033;
+        if (this.smokeActionPhase === 1) {
+          this.moodText = '👋 挥手散烟 · 查看警报';
+          this.moodDanger = true;
+          this.moodTimer = 0.5;
+          if (this.smokePhaseTimer >= 2.3) {
+            this.smokeActionPhase = 2;
+            this.smokePhaseTimer = 0;
+            this.showMood('🏃 远离烟源 · 查净化器', true, 1.8);
+            this.routeResidentTo('living', NODE_SAFE_PURIFIER.x, NODE_SAFE_PURIFIER.y, 'smoke_alert');
+          }
+        } else if (this.smokeActionPhase === 2) {
+          this.moodText = '🌀 强力排烟净化中…';
+          this.moodDanger = true;
+          this.moodTimer = 0.5;
+          if (this.smokePhaseTimer >= 2.5) {
+            this.smokeActionPhase = 3;
+            this.smokePhaseTimer = 0;
+            this.showMood('📱 监控烟雾 · 随时撤离', true, 1.8);
+            this.routeResidentTo('living', NODE_LIVING_HUB.x, NODE_LIVING_HUB.y, 'smoke_alert');
+          }
+        } else {
+          this.moodText = '😷 阳台浓烟 · 强排烟中';
+          this.moodDanger = true;
+          this.moodTimer = 0.5;
+          if (this.smokePhaseTimer >= 2.6) {
+            this.smokeActionPhase = 1;
+            this.smokePhaseTimer = 0;
+            this.showMood('🚨 再次确认阳台烟情', true, 1.6);
+            this.routeResidentTo('living', NODE_SMOKE_CHECK.x, NODE_SMOKE_CHECK.y, 'smoke_alert');
+          }
+        }
+      } else if (this.moodTimer <= 0) {
+        this.moodText = '🚨 阳台有烟! 紧急处理';
+        this.moodDanger = true;
+        this.moodTimer = 0.5;
+      }
     } else if (this.resPose === 'sitting_sofa' && this.livingTemp > 28.0 && this.bedroomMotion >= 1) {
       this.moodText = '🥵 有点热';
       this.moodDanger = true;
@@ -570,7 +658,8 @@ export struct HomeFloorPlan {
       const dx = next.x - this.resX;
       const dy = next.y - this.resY;
       const dist = Math.hypot(dx, dy);
-      const speed = 0.0085;
+      const isUrgent = smokeEmergency && this.arrivalPose === 'smoke_alert';
+      const speed = isUrgent ? 0.0112 : 0.0085;
 
       if (dist > 0.001) {
         this.dirX = dx / dist;
@@ -604,7 +693,7 @@ export struct HomeFloorPlan {
         this.resX += (dx / dist) * speed;
         this.resY += (dy / dist) * speed;
         this.resRoom = this.inferRoomFromPos(this.resX, this.resY);
-        this.walkPhase += 0.40;
+        this.walkPhase += isUrgent ? 0.52 : 0.40;
         isMoving = true;
       }
     }
@@ -644,8 +733,8 @@ export struct HomeFloorPlan {
     if (this.resSprite === 'sitSofa') {
       return h * (130 / 260);
     }
-    // 走路/站立态统一固定外框宽度，切换交替脚步帧零布局抖动
-    return h * (134 / 260);
+    // 走路/站立/挥手应急态统一固定外框宽度，切换帧零布局抖动
+    return h * (156 / 260);
   }
 
   private getCharHeightVp(): number {
@@ -707,6 +796,7 @@ export struct HomeFloorPlan {
     }
 
     const wasAway = this.bedroomMotion < 1 || this.resRoom === 'outside';
+    this.userOverrodeSmokeMove = true;
 
     // 2. 点击左下主卧大床 -> 躺上枕头盖被（夜间自动熄灯）
     const bedDist = Math.hypot((nx - 0.30) / 0.095, (ny - 0.64) / 0.082);
@@ -992,11 +1082,30 @@ export struct HomeFloorPlan {
         }
       } else {
         const pulse = (this.animTime * 0.68) % 1;
+        const isSmokePose = this.resPose === 'smoke_alert';
         this.ctx.beginPath();
         this.ctx.ellipse(rx, ry + 1 * s, (8 + pulse * 11) * s, (4.2 + pulse * 6) * s, 0, 0, Math.PI * 2);
-        this.ctx.strokeStyle = `rgba(16, 185, 129, ${(1 - pulse) * 0.38 * this.resAlpha})`;
-        this.ctx.lineWidth = 1.15 * s;
+        this.ctx.strokeStyle = isSmokePose
+          ? `rgba(239, 68, 68, ${(1 - pulse) * 0.72 * this.resAlpha})`
+          : `rgba(16, 185, 129, ${(1 - pulse) * 0.38 * this.resAlpha})`;
+        this.ctx.lineWidth = (isSmokePose ? 1.6 : 1.15) * s;
         this.ctx.stroke();
+
+        // 烟雾挥手扇风动态气流弧线
+        if (isSmokePose) {
+          for (let i = 0; i < 2; i++) {
+            const wp = (this.animTime * 2.4 + i * 0.5) % 1;
+            const wx = rx + (14 + wp * 13) * s;
+            const wy = ry - (30 + Math.sin(wp * Math.PI) * 8) * s;
+            const wa = Math.sin(wp * Math.PI) * 0.78;
+            this.ctx.beginPath();
+            this.ctx.arc(wx, wy, (6 + wp * 7) * s, -0.75, 0.75);
+            this.ctx.strokeStyle = `rgba(255, 255, 255, ${wa})`;
+            this.ctx.lineWidth = 1.6 * s;
+            this.ctx.lineCap = 'round';
+            this.ctx.stroke();
+          }
+        }
 
         this.ctx.beginPath();
         this.ctx.ellipse(rx + 1.5 * s, ry + 1.5 * s, 10.5 * s, 5.0 * s, 0, 0, Math.PI * 2);
@@ -1123,6 +1232,26 @@ export struct HomeFloorPlan {
         .width('100%')
         .height('100%')
         .opacity(this.resSprite === 'sleepBed' ? 1 : 0)
+
+        // 10. 烟雾应急动作 A（持手机查告警 + 高举挥手扇烟）
+        Stack() {
+          Image($r('app.media.char_smoke1')).width('100%').height('100%').objectFit(ImageFit.Contain)
+          Image($r('app.media.char_smoke1_dark')).width('100%').height('100%').objectFit(ImageFit.Contain)
+            .opacity(this.getDarkSpriteOpacity())
+        }
+        .width(this.getCharHeightVp() * (156 / 260))
+        .height('100%')
+        .opacity(this.resSprite === 'smoke1' ? 1 : 0)
+
+        // 11. 烟雾应急动作 B（持手机查告警 + 挥手下扇）
+        Stack() {
+          Image($r('app.media.char_smoke2')).width('100%').height('100%').objectFit(ImageFit.Contain)
+          Image($r('app.media.char_smoke2_dark')).width('100%').height('100%').objectFit(ImageFit.Contain)
+            .opacity(this.getDarkSpriteOpacity())
+        }
+        .width(this.getCharHeightVp() * (156 / 260))
+        .height('100%')
+        .opacity(this.resSprite === 'smoke2' ? 1 : 0)
       }
       .width(this.getCharWidthVp())
       .height(this.getCharHeightVp())

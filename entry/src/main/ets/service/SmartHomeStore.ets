@@ -45,7 +45,7 @@ export interface MockDiagReport {
 }
 
 export type ResidentRoom = 'living' | 'study' | 'bedroom' | 'balcony' | 'outside';
-export type ResidentPose = 'sitting_sofa' | 'sitting_desk' | 'sleeping_bed' | 'standing' | 'away';
+export type ResidentPose = 'sitting_sofa' | 'sitting_desk' | 'sleeping_bed' | 'standing' | 'smoke_alert' | 'away';
 
 export interface ResidentCommand {
   room: ResidentRoom;
@@ -837,7 +837,7 @@ export class SmartHomeStore {
         smoke.updateReading(185);
       }
       if (this.isHomeOccupied()) {
-        this.issueResidentCommand('living', 'standing');
+        this.issueResidentCommand('living', 'smoke_alert');
       }
       const summary = RuleEngine.runCycle(this.rules, this.devices, Date.now(), true);
       this.ingestCycleLogs(summary);
@@ -1304,7 +1304,7 @@ export class SmartHomeStore {
       const summary = RuleEngine.runCycle(this.rules, this.devices, Date.now(), true);
       this.ingestCycleLogs(summary);
       if (slot.smoke >= 120) {
-        this.issueResidentCommand('living', 'standing');
+        this.issueResidentCommand('living', 'smoke_alert');
         this.butlerHeadline = `🔥 21:00 突发烟雾 ${slot.smoke}ppm · 优先仲裁`;
         this.butlerNarration = `紧急规则优先鸣笛、净化器满载并锁死窗帘 100% 排烟（避让 ${summary.conflictSkippedCount} 项冲突），闭环消警中…`;
       } else {
