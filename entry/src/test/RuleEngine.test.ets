@@ -318,10 +318,12 @@ export default function ruleEngineTest() {
       expect(store.isHomeOccupied()).assertTrue();
     });
 
-    // 13. 正常用例：24h 智巢一天沉浸剧场 5 幕连续推进与引擎真实联动验证
-    it('normal_day_theater_five_stages_execution', 0, () => {
+    // 13. 正常用例：24h 智巢一天沉浸剧场 6 幕连续推进（含19点书房办公与22:30熄灯安睡）
+    it('normal_day_theater_six_stages_execution', 0, () => {
       const store = SmartHomeStore.getInstance();
       store.stopDayTheater();
+      store.setWeatherProfileForTest(0);
+      store.jumpToTheaterStage(6);
 
       // 第 1 幕：08:00 清晨唤醒
       const s1 = store.stepDayTheaterNext();
@@ -336,7 +338,7 @@ export default function ruleEngineTest() {
       const livingLight = store.getDeviceById('act_living_light') as ActuatorDevice;
       expect(livingLight.powerOn).assertFalse();
 
-      // 第 3 幕：14:00 午后热浪 -> 触发空调 24℃ 与窗帘 30%
+      // 第 3 幕：14:00 午归热浪 -> 晴热日随机高温 > 28℃ 且有人触发空调 24℃ 与窗帘 30%
       const s3 = store.stepDayTheaterNext();
       expect(s3.stageIndex).assertEqual(3);
       const ac = store.getDeviceById('act_living_ac') as ActuatorDevice;
@@ -345,33 +347,47 @@ export default function ruleEngineTest() {
       expect(ac.levelValue).assertEqual(24);
       expect(curtain.levelValue).assertEqual(30);
 
-      // 第 4 幕：19:00 归家夜幕 -> 有人且暗光自动亮灯
+      // 第 4 幕：19:00 归家办公 -> 有人暗光亮灯且书房灯开启（绝非19点上床）
       const s4 = store.stepDayTheaterNext();
       expect(s4.stageIndex).assertEqual(4);
       expect(store.isHomeOccupied()).assertTrue();
+      const studyLamp = store.getDeviceById('act_study_lamp') as ActuatorDevice;
+      const bedLight = store.getDeviceById('act_bedroom_light') as ActuatorDevice;
       expect(livingLight.powerOn).assertTrue();
+      expect(studyLamp.powerOn).assertTrue();
+      expect(bedLight.powerOn).assertFalse();
 
       // 第 5 幕：21:00 并发烟雾与高温 -> 紧急规则优先锁定窗帘 100% 通风并拉响警报
       const s5 = store.stepDayTheaterNext();
       expect(s5.stageIndex).assertEqual(5);
       const siren = store.getDeviceById('act_balcony_siren') as ActuatorDevice;
+      expect(s5.totalStages).assertEqual(6);
       expect(siren.powerOn).assertTrue();
       expect(curtain.levelValue).assertEqual(100);
 
-      store.dismissAllAlerts();
+      // 第 6 幕：22:30 深夜熄灯安睡 -> 全屋灯光均关闭
+      const s6 = store.stepDayTheaterNext();
+      expect(s6.stageIndex).assertEqual(6);
+      expect(store.getCurrentVirtualTimeText()).assertEqual('22:30');
+      expect(livingLight.powerOn).assertFalse();
+      expect(studyLamp.powerOn).assertFalse();
+      expect(bedLight.powerOn).assertFalse();
       expect(siren.powerOn).assertFalse();
     });
 
-    // 14. 闭环自愈用例：24h 仿真遇到 21:00 三红告警时暂缓结束，自动物理降温排烟并由恢复规则关闭警报后圆满结束
+    // 14. 闭环自愈用例：24h 仿真遇到 21:00 告警时暂缓推进，自动物理降温排烟后进入 22:30 熄灯安睡并圆满完成
     it('normal_day_theater_holds_until_alerts_cleared', 0, () => {
       const store = SmartHomeStore.getInstance();
+      store.setWeatherProfileForTest(0);
       store.jumpToTheaterStage(5);
 
       const temp = store.getDeviceById('sensor_living_temp') as SensorDevice;
       const smoke = store.getDeviceById('sensor_balcony_smoke') as SensorDevice;
       const siren = store.getDeviceById('act_balcony_siren') as ActuatorDevice;
+      const startTemp = temp.value;
+      const startSmoke = smoke.value;
 
-      // 初始进入 21:00：存在三项告警（高温+烟雾+鸣笛）
+      // 初始进入 21:00：存在高温+烟雾+鸣笛告警
       expect(store.hasPendingTheaterAnomaly()).assertTrue();
       expect(siren.powerOn).assertTrue();
 
@@ -379,18 +395,19 @@ export default function ruleEngineTest() {
       const t1 = store.tickDayTheaterAuto();
       expect(t1.stageIndex).assertEqual(5);
       expect(t1.completed).assertFalse();
-      expect(temp.value < 30.8).assertTrue();
-      expect(smoke.value < 188).assertTrue();
+      expect(temp.value < startTemp).assertTrue();
+      expect(smoke.value < startSmoke).assertTrue();
 
-      // 继续步进直到异常全部消除并自动完成 24h 仿真
+      // 继续步进直到异常全部消除并自动完成 24h 仿真（第 6 幕 22:30 熄灯入眠）
       let guard = 0;
       let status = t1;
-      while (!status.completed && guard < 10) {
+      while (!status.completed && guard < 12) {
         status = store.tickDayTheaterAuto();
         guard += 1;
       }
 
       expect(status.completed).assertTrue();
+      expect(status.stageIndex).assertEqual(6);
       expect(store.getActiveAlertCount()).assertEqual(0);
       expect(temp.value < 28.0).assertTrue();
       expect(smoke.value <= 35).assertTrue();
@@ -418,6 +435,48 @@ export default function ruleEngineTest() {
       expect(store.isHomeOccupied()).assertTrue();
       expect(ac.powerOn).assertTrue();
       expect(ac.levelValue).assertEqual(24);
+    });
+
+    // 16. 动态随机气象用例：切换多云凉爽气象后午归室温 <= 28℃，引擎真实判定不开空调
+    it('normal_random_cool_weather_keeps_ac_standby', 0, () => {
+      const store = SmartHomeStore.getInstance();
+      store.setWeatherProfileForTest(1); // 多云凉爽 · 平稳安宁
+      const st = store.jumpToTheaterStage(3);
+      const temp = store.getDeviceById('sensor_living_temp') as SensorDevice;
+      const ac = store.getDeviceById('act_living_ac') as ActuatorDevice;
+      expect(st.weatherName.indexOf('凉爽') >= 0).assertTrue();
+      expect(temp.value <= 28.0).assertTrue();
+      expect(ac.powerOn).assertFalse();
+
+      const nextSt = store.rerollTheaterWeather(true);
+      expect(nextSt.weatherName !== st.weatherName).assertTrue();
+    });
+
+    // 17. 3D 沙盘交互用例：离家暗光下点屋里推门归家触发亮灯 + 落地窗直控电动窗帘
+    it('normal_3d_enter_home_and_curtain_direct_toggle', 0, () => {
+      const store = SmartHomeStore.getInstance();
+      store.applyScene('scene_away');
+      store.updateSensorValue('sensor_living_light', 60);
+      const livingLight = store.getDeviceById('act_living_light') as ActuatorDevice;
+      const curtain = store.getDeviceById('act_living_curtain') as ActuatorDevice;
+      expect(store.isHomeOccupied()).assertFalse();
+      expect(livingLight.powerOn).assertFalse();
+
+      // 离家状态点击屋内 -> 推门归家置为有人并触发暗光有人照明规则
+      store.notifyResidentEnteredHome('客厅');
+      expect(store.isHomeOccupied()).assertTrue();
+      expect(livingLight.powerOn).assertTrue();
+
+      // 直接点击落地窗切换窗帘开合
+      curtain.setOnline(true);
+      curtain.setPower(true);
+      curtain.setLevel(85);
+      store.toggleCurtainDirect();
+      expect(curtain.powerOn).assertFalse();
+      expect(curtain.levelValue).assertEqual(0);
+      store.toggleCurtainDirect();
+      expect(curtain.powerOn).assertTrue();
+      expect(curtain.levelValue).assertEqual(85);
     });
   });
 }

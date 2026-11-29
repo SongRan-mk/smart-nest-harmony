@@ -1,137 +1,213 @@
-import { getRoomDisplayName, RoomId } from '../model/Types';
+import { DeviceKind } from '../model/Types';
 
 /**
- * 可复用设备卡片自定义组件
- * 支持传感器读数展示、告警高亮、离线标识与执行器快捷开关
+ * 极简苹果/鸿蒙风家电磁贴组件（仅用于执行器设备）
+ * 左：官方 SymbolGlyph 图标圆角底框 | 中：短设备名 + 一行精简状态 | 右：快捷胶囊开关
+ * 开启时白底彩框高亮，待机时柔和弱化，一眼分清当前运行设备
  */
 @Component
 export struct DeviceCard {
   @Prop deviceId: string = '';
   @Prop deviceName: string = '';
-  @Prop roomId: RoomId = RoomId.LIVING_ROOM;
-  @Prop isActuator: boolean = false;
+  @Prop deviceKind: DeviceKind = DeviceKind.SMART_LIGHT;
   @Prop online: boolean = true;
   @Prop powerOn: boolean = false;
   @Prop alertActive: boolean = false;
   @Prop primaryValue: string = '';
-  @Prop summaryText: string = '';
   @Prop effectiveWatts: number = 0;
 
   onCardClick: (deviceId: string) => void = () => {};
   onTogglePower: (deviceId: string) => void = () => {};
 
-  private getBadgeColor(): string {
+  private getShortName(): string {
+    switch (this.deviceId) {
+      case 'act_living_ac': return '变频空调';
+      case 'act_living_light': return '客厅主灯';
+      case 'act_living_curtain': return '电动窗帘';
+      case 'act_bedroom_light': return '主卧床头灯';
+      case 'act_bedroom_purifier': return '空气净化器';
+      case 'act_study_lamp': return '书房护眼灯';
+      case 'act_entry_lock': return '入户智能锁';
+      case 'act_balcony_siren': return '声光报警器';
+      default: return this.deviceName;
+    }
+  }
+
+  private getCompactStatus(): string {
     if (!this.online) {
-      return '#8C95A6';
+      return '已离线';
+    }
+    if (this.deviceKind === DeviceKind.SMART_LOCK) {
+      return this.powerOn ? '已安全反锁' : '未上锁';
+    }
+    if (this.deviceKind === DeviceKind.ALARM_SIREN) {
+      return this.powerOn ? '鸣笛告警中' : '安防待机';
+    }
+    if (!this.powerOn) {
+      return this.deviceKind === DeviceKind.AIR_CONDITIONER || this.deviceKind === DeviceKind.AIR_PURIFIER
+        ? '待机'
+        : '已关闭';
+    }
+    if (this.deviceKind === DeviceKind.SMART_CURTAIN) {
+      return `开度 ${this.primaryValue}`;
+    }
+    if (this.deviceKind === DeviceKind.AIR_CONDITIONER) {
+      return `制冷 ${this.primaryValue} · ${this.effectiveWatts}W`;
+    }
+    if (this.deviceKind === DeviceKind.AIR_PURIFIER) {
+      return `档位 ${this.primaryValue} · ${this.effectiveWatts}W`;
+    }
+    return `亮度 ${this.primaryValue} · ${this.effectiveWatts}W`;
+  }
+
+  private getSymbolResource(): Resource {
+    if (this.deviceId === 'act_bedroom_light') {
+      return $r('sys.symbol.moon_fill');
+    }
+    if (this.deviceId === 'act_study_lamp') {
+      return $r('sys.symbol.lightbulb_max_fill');
+    }
+    switch (this.deviceKind) {
+      case DeviceKind.AIR_CONDITIONER:
+        return $r('sys.symbol.snowflake');
+      case DeviceKind.SMART_LIGHT:
+        return $r('sys.symbol.lamp_ceiling_light');
+      case DeviceKind.SMART_CURTAIN:
+        return $r('sys.symbol.rectangle_split_3x1');
+      case DeviceKind.AIR_PURIFIER:
+        return $r('sys.symbol.wind');
+      case DeviceKind.SMART_LOCK:
+        return this.powerOn ? $r('sys.symbol.lock_fill') : $r('sys.symbol.lock_open_fill');
+      case DeviceKind.ALARM_SIREN:
+        return $r('sys.symbol.bell_fill');
+      default:
+        return $r('sys.symbol.lightbulb');
+    }
+  }
+
+  private isHighlighted(): boolean {
+    if (!this.online) {
+      return false;
     }
     if (this.alertActive) {
+      return true;
+    }
+    return this.powerOn;
+  }
+
+  private getAccentColor(): string {
+    if (this.alertActive || this.deviceKind === DeviceKind.ALARM_SIREN) {
       return '#FF4D4F';
     }
-    if (this.isActuator) {
-      return this.powerOn ? '#1677FF' : '#8C95A6';
+    if (this.deviceKind === DeviceKind.SMART_LIGHT) {
+      return '#D97706';
     }
-    return '#00B578';
+    if (this.deviceKind === DeviceKind.AIR_PURIFIER || this.deviceKind === DeviceKind.SMART_LOCK) {
+      return '#059669';
+    }
+    return '#1677FF';
+  }
+
+  private getIconBgColor(): string {
+    if (!this.isHighlighted()) {
+      return '#EDF1F7';
+    }
+    if (this.alertActive || this.deviceKind === DeviceKind.ALARM_SIREN) {
+      return '#FF4D4F';
+    }
+    if (this.deviceKind === DeviceKind.SMART_LIGHT) {
+      return '#FEF3C7';
+    }
+    if (this.deviceKind === DeviceKind.AIR_PURIFIER || this.deviceKind === DeviceKind.SMART_LOCK) {
+      return '#D1FAE5';
+    }
+    return '#E6F4FF';
+  }
+
+  private getIconFgColor(): string {
+    if (!this.isHighlighted()) {
+      return '#8C95A6';
+    }
+    if (this.alertActive || this.deviceKind === DeviceKind.ALARM_SIREN) {
+      return '#FFFFFF';
+    }
+    return this.getAccentColor();
   }
 
   private getCardBorderColor(): string {
-    if (this.alertActive) {
+    if (!this.isHighlighted()) {
+      return '#E8EDF5';
+    }
+    if (this.alertActive || this.deviceKind === DeviceKind.ALARM_SIREN) {
       return '#FFA39E';
     }
-    if (!this.online) {
-      return '#E5E7EB';
+    if (this.deviceKind === DeviceKind.SMART_LIGHT) {
+      return '#FDE68A';
     }
-    if (this.isActuator && this.powerOn) {
-      return '#BAE0FF';
+    if (this.deviceKind === DeviceKind.AIR_PURIFIER || this.deviceKind === DeviceKind.SMART_LOCK) {
+      return '#A7F3D0';
     }
-    return '#EEF1F6';
+    return '#BAE0FF';
   }
 
   build() {
-    Column({ space: 8 }) {
-      // 顶部：房间标签 + 在线/告警状态点
-      Row() {
-        Text(getRoomDisplayName(this.roomId))
-          .fontSize(11)
-          .fontColor('#5B6577')
-          .backgroundColor('#F2F4F8')
-          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-          .borderRadius(10)
-
-        Blank()
-
-        Row({ space: 4 }) {
-          Circle({ width: 7, height: 7 })
-            .fill(this.getBadgeColor())
-          Text(!this.online ? '离线' : (this.alertActive ? '告警' : (this.isActuator ? (this.powerOn ? '运行' : '待机') : '传感')))
-            .fontSize(11)
-            .fontColor(this.getBadgeColor())
-            .fontWeight(FontWeight.Medium)
-        }
+    Row({ space: 8 }) {
+      // 左侧矢量图标底框
+      Stack({ alignContent: Alignment.Center }) {
+        SymbolGlyph(this.getSymbolResource())
+          .fontSize(18)
+          .fontColor([this.getIconFgColor()])
       }
-      .width('100%')
+      .width(34)
+      .height(34)
+      .borderRadius(11)
+      .backgroundColor(this.getIconBgColor())
 
-      // 中部：设备名称与核心数值
-      Column({ space: 4 }) {
-        Text(this.deviceName)
-          .fontSize(15)
+      // 中部两行极简信息
+      Column({ space: 2 }) {
+        Text(this.getShortName())
+          .fontSize(12.5)
           .fontWeight(FontWeight.Bold)
-          .fontColor('#1A2233')
+          .fontColor(this.isHighlighted() ? '#0F172A' : '#475569')
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-        Text(this.primaryValue)
-          .fontSize(22)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(!this.online ? '#99A1B3' : (this.alertActive ? '#FF4D4F' : (this.isActuator && this.powerOn ? '#1677FF' : '#1A2233')))
+        Text(this.getCompactStatus())
+          .fontSize(10.5)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.isHighlighted() ? this.getAccentColor() : '#94A3B8')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
-      .width('100%')
+      .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
 
-      // 底部：摘要描述 + 执行器开关 / 传感器详情提示
-      Row() {
-        Column({ space: 2 }) {
-          Text(this.summaryText)
-            .fontSize(11)
-            .fontColor('#6E7787')
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          if (this.isActuator && this.online && this.powerOn) {
-            Text(`实时功耗 ${this.effectiveWatts}W`)
-              .fontSize(10)
-              .fontColor('#1677FF')
+      // 右侧快捷开关
+      Toggle({ type: ToggleType.Switch, isOn: this.powerOn })
+        .selectedColor(this.getAccentColor())
+        .switchPointColor('#FFFFFF')
+        .enabled(this.online)
+        .width(36)
+        .height(20)
+        .onChange((isOn: boolean) => {
+          if (isOn !== this.powerOn) {
+            this.onTogglePower(this.deviceId);
           }
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-
-        if (this.isActuator) {
-          Toggle({ type: ToggleType.Switch, isOn: this.powerOn })
-            .selectedColor('#1677FF')
-            .switchPointColor('#FFFFFF')
-            .enabled(this.online)
-            .width(42)
-            .height(24)
-            .onChange((isOn: boolean) => {
-              if (isOn !== this.powerOn) {
-                this.onTogglePower(this.deviceId);
-              }
-            })
-        } else {
-          Text('调节 ›')
-            .fontSize(11)
-            .fontColor('#1677FF')
-            .fontWeight(FontWeight.Medium)
-        }
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center)
+        })
     }
     .width('100%')
-    .padding(12)
-    .backgroundColor(this.alertActive ? '#FFF2F0' : '#FFFFFF')
-    .borderRadius(16)
+    .height(58)
+    .padding({ left: 10, right: 8, top: 8, bottom: 8 })
+    .backgroundColor(this.alertActive ? '#FFF2F0' : (this.isHighlighted() ? '#FFFFFF' : '#B8FFFFFF'))
+    .opacity(this.online ? 1 : 0.58)
+    .borderRadius(15)
     .border({ width: 1, color: this.getCardBorderColor() })
-    .shadow({ radius: 8, color: '#0A000000', offsetX: 0, offsetY: 2 })
+    .shadow({
+      radius: this.isHighlighted() ? 8 : 3,
+      color: this.isHighlighted() ? '#121677FF' : '#06000000',
+      offsetX: 0,
+      offsetY: 2
+    })
     .onClick(() => {
       this.onCardClick(this.deviceId);
     })
