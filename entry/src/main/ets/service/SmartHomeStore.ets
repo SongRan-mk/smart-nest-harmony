@@ -239,6 +239,16 @@ export class SmartHomeStore {
       this.simConfig = DefaultDataFactory.createDefaultSimConfig();
     }
     this.activeSceneId = saved.activeSceneId;
+    if (!this.isHomeOccupied()) {
+      this.residentRoom = 'outside';
+      this.residentPose = 'away';
+    } else if (this.activeSceneId === 'scene_sleep') {
+      this.residentRoom = 'bedroom';
+      this.residentPose = 'sleeping_bed';
+    } else {
+      this.residentRoom = 'living';
+      this.residentPose = 'sitting_sofa';
+    }
   }
 
   public getRooms(): RoomInfo[] {
@@ -998,7 +1008,7 @@ export class SmartHomeStore {
 
     this.theaterTimerId = setInterval(() => {
       this.tickDayTheaterAuto();
-    }, 2800);
+    }, 3800);
 
     return this.getDayTheaterStatus();
   }

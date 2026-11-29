@@ -26,7 +26,7 @@ const PAD_TOP_PX: number = 56;
 const SRC_H_PX: number = 896;
 const OUT_H_PX: number = 1008;
 
-const NODE_OUTSIDE: Point2D = { x: 0.762, y: 0.718 };
+const NODE_OUTSIDE: Point2D = { x: 0.785, y: 0.742 };
 const NODE_ENTRY_IN: Point2D = { x: 0.688, y: 0.662 };
 const NODE_LIVING_HUB: Point2D = { x: 0.618, y: 0.578 };
 const NODE_LIVING_UP: Point2D = { x: 0.482, y: 0.488 };
@@ -352,11 +352,52 @@ export struct HomeFloorPlan {
     this.moodTimer = durationSec;
   }
 
+  private inferRoomFromPos(x: number, y: number): ResidentRoom {
+    if (x < 0.435 && y < 0.465) {
+      return 'study';
+    }
+    if (x < 0.505 && y >= 0.545) {
+      return 'bedroom';
+    }
+    if (x >= 0.675 && y < 0.485) {
+      return 'balcony';
+    }
+    if (x >= 0.735 && y >= 0.695) {
+      return 'outside';
+    }
+    return 'living';
+  }
+
+  private pushUniquePt(pts: Point2D[], pt: Point2D): void {
+    if (pts.length > 0) {
+      const last = pts[pts.length - 1];
+      if (Math.hypot(last.x - pt.x, last.y - pt.y) < 0.015) {
+        return;
+      }
+    }
+    pts.push(pt);
+  }
+
   private routeResidentTo(destRoom: ResidentRoom, destX: number, destY: number, arrivalPose: ResidentPose): void {
-    const curRoom = this.resRoom;
+    const curRoom: ResidentRoom = (this.resPose === 'away' && this.resAlpha < 0.25)
+      ? 'outside'
+      : this.inferRoomFromPos(this.resX, this.resY);
+    this.resRoom = curRoom;
     this.targetRoom = destRoom;
     this.arrivalPose = arrivalPose;
     this.currentRoomLabel = this.getRoomLabel(destRoom);
+    this.pauseTimer = 0;
+
+    // 已处于屋外离家态时重复触发离家，保持屋外隐身不回屋
+    if (destRoom === 'outside' && curRoom === 'outside' && this.resAlpha < 0.25) {
+      this.resX = NODE_OUTSIDE.x;
+      this.resY = NODE_OUTSIDE.y;
+      this.waypoints = [];
+      this.resPose = 'away';
+      this.resAlpha = 0;
+      this.refreshSpriteState(false);
+      return;
+    }
 
     if (destRoom !== 'outside' && curRoom === 'outside' && this.resAlpha < 0.25) {
       this.resX = NODE_OUTSIDE.x;
@@ -365,63 +406,77 @@ export struct HomeFloorPlan {
 
     const pts: Point2D[] = [];
     if (this.resPose === 'sitting_sofa') {
-      pts.push(NODE_SOFA_APP);
+      this.pushUniquePt(pts, NODE_SOFA_APP);
     } else if (this.resPose === 'sleeping_bed') {
-      pts.push(NODE_BED_SIDE);
+      this.pushUniquePt(pts, NODE_BED_SIDE);
     } else if (this.resPose === 'sitting_desk') {
-      pts.push(NODE_STUDY_FLOOR);
+      this.pushUniquePt(pts, NODE_STUDY_FLOOR);
     }
 
     if (curRoom !== destRoom) {
       if (curRoom === 'study') {
-        pts.push(NODE_DOOR_STUDY, NODE_LIVING_UP, NODE_LIVING_HUB);
+        this.pushUniquePt(pts, NODE_DOOR_STUDY);
+        this.pushUniquePt(pts, NODE_LIVING_UP);
+        this.pushUniquePt(pts, NODE_LIVING_HUB);
       } else if (curRoom === 'bedroom') {
-        pts.push(NODE_BED_SIDE, NODE_DOOR_BED, NODE_LIVING_HUB);
+        this.pushUniquePt(pts, NODE_BED_SIDE);
+        this.pushUniquePt(pts, NODE_DOOR_BED);
+        this.pushUniquePt(pts, NODE_LIVING_HUB);
       } else if (curRoom === 'balcony') {
-        pts.push(NODE_BALC_DOOR, NODE_LIVING_HUB);
+        this.pushUniquePt(pts, NODE_BALC_DOOR);
+        this.pushUniquePt(pts, NODE_LIVING_HUB);
       } else if (curRoom === 'outside') {
-        pts.push(NODE_ENTRY_IN, NODE_LIVING_HUB);
+        this.pushUniquePt(pts, NODE_ENTRY_IN);
+        this.pushUniquePt(pts, NODE_LIVING_HUB);
       } else if (curRoom === 'living' && destRoom === 'study') {
-        pts.push(NODE_LIVING_UP);
+        this.pushUniquePt(pts, NODE_LIVING_UP);
       }
 
       if (destRoom === 'outside') {
-        pts.push(NODE_ENTRY_IN, NODE_OUTSIDE);
+        this.pushUniquePt(pts, NODE_ENTRY_IN);
+        this.pushUniquePt(pts, NODE_OUTSIDE);
       } else if (destRoom === 'study') {
         if (curRoom !== 'living') {
-          pts.push(NODE_LIVING_UP);
+          this.pushUniquePt(pts, NODE_LIVING_UP);
         }
-        pts.push(NODE_DOOR_STUDY);
+        this.pushUniquePt(pts, NODE_DOOR_STUDY);
         if (arrivalPose === 'sitting_desk') {
-          pts.push(NODE_STUDY_FLOOR, NODE_DESK_CHAIR);
+          this.pushUniquePt(pts, NODE_STUDY_FLOOR);
+          this.pushUniquePt(pts, NODE_DESK_CHAIR);
         } else {
-          pts.push({ x: destX, y: destY });
+          this.pushUniquePt(pts, { x: destX, y: destY });
         }
       } else if (destRoom === 'bedroom') {
-        pts.push(NODE_DOOR_BED);
+        this.pushUniquePt(pts, NODE_DOOR_BED);
         if (arrivalPose === 'sleeping_bed') {
-          pts.push(NODE_BED_SIDE, NODE_BED_LIE);
+          this.pushUniquePt(pts, NODE_BED_SIDE);
+          this.pushUniquePt(pts, NODE_BED_LIE);
         } else {
-          pts.push({ x: destX, y: destY });
+          this.pushUniquePt(pts, { x: destX, y: destY });
         }
       } else if (destRoom === 'balcony') {
-        pts.push(NODE_BALC_DOOR, { x: destX, y: destY });
+        this.pushUniquePt(pts, NODE_BALC_DOOR);
+        this.pushUniquePt(pts, { x: destX, y: destY });
       } else {
         if (arrivalPose === 'sitting_sofa') {
-          pts.push(NODE_SOFA_APP, NODE_SOFA_SEAT);
+          this.pushUniquePt(pts, NODE_SOFA_APP);
+          this.pushUniquePt(pts, NODE_SOFA_SEAT);
         } else {
-          pts.push({ x: destX, y: destY });
+          this.pushUniquePt(pts, { x: destX, y: destY });
         }
       }
     } else {
       if (arrivalPose === 'sleeping_bed') {
-        pts.push(NODE_BED_SIDE, NODE_BED_LIE);
+        this.pushUniquePt(pts, NODE_BED_SIDE);
+        this.pushUniquePt(pts, NODE_BED_LIE);
       } else if (arrivalPose === 'sitting_sofa') {
-        pts.push(NODE_SOFA_APP, NODE_SOFA_SEAT);
+        this.pushUniquePt(pts, NODE_SOFA_APP);
+        this.pushUniquePt(pts, NODE_SOFA_SEAT);
       } else if (arrivalPose === 'sitting_desk') {
-        pts.push(NODE_STUDY_FLOOR, NODE_DESK_CHAIR);
+        this.pushUniquePt(pts, NODE_STUDY_FLOOR);
+        this.pushUniquePt(pts, NODE_DESK_CHAIR);
       } else {
-        pts.push({ x: destX, y: destY });
+        this.pushUniquePt(pts, { x: destX, y: destY });
       }
     }
 
@@ -515,7 +570,7 @@ export struct HomeFloorPlan {
       const dx = next.x - this.resX;
       const dy = next.y - this.resY;
       const dist = Math.hypot(dx, dy);
-      const speed = 0.0058;
+      const speed = 0.0085;
 
       if (dist > 0.001) {
         this.dirX = dx / dist;
@@ -525,17 +580,21 @@ export struct HomeFloorPlan {
       if (dist <= speed) {
         this.resX = next.x;
         this.resY = next.y;
+        this.resRoom = this.inferRoomFromPos(this.resX, this.resY);
         this.waypoints.shift();
 
         const atEntry = Math.hypot(this.resX - NODE_ENTRY_IN.x, this.resY - NODE_ENTRY_IN.y) < 0.016;
         if (atEntry && this.waypoints.length > 0) {
-          this.pauseTimer = 0.48;
-          this.showMood(this.targetRoom === 'outside' ? '🔒 锁门出发' : '👟 换鞋回家', false, 1.5);
+          this.pauseTimer = 0.28;
+          this.showMood(this.targetRoom === 'outside' ? '🔒 锁门离家' : '👟 换鞋回家', false, 1.3);
         }
 
         if (this.waypoints.length === 0) {
           this.resRoom = this.targetRoom;
           this.resPose = this.arrivalPose;
+          if (this.resPose === 'away') {
+            this.resAlpha = 0;
+          }
           if (this.resPose === 'sleeping_bed' && this.pendingLightsOff) {
             this.pendingLightsOff = false;
             this.onSleepLightsOff();
@@ -544,13 +603,24 @@ export struct HomeFloorPlan {
       } else {
         this.resX += (dx / dist) * speed;
         this.resY += (dy / dist) * speed;
-        this.walkPhase += 0.34;
+        this.resRoom = this.inferRoomFromPos(this.resX, this.resY);
+        this.walkPhase += 0.40;
         isMoving = true;
       }
     }
 
-    const targetAlpha = (this.resPose === 'away' && this.waypoints.length === 0) ? 0 : 1;
-    this.resAlpha += (targetAlpha - this.resAlpha) * 0.16;
+    // 跨出防盗门最后一步边走边淡出，出屋后立刻彻底消失
+    let targetAlpha = 1;
+    if (this.resPose === 'away' && this.waypoints.length === 0) {
+      targetAlpha = 0;
+    } else if (this.targetRoom === 'outside' && this.waypoints.length === 1) {
+      const outDist = Math.hypot(NODE_OUTSIDE.x - this.resX, NODE_OUTSIDE.y - this.resY);
+      targetAlpha = this.clampVal(outDist / 0.11, 0, 1);
+    }
+    this.resAlpha += (targetAlpha - this.resAlpha) * 0.28;
+    if (targetAlpha === 0 && this.resAlpha < 0.04) {
+      this.resAlpha = 0;
+    }
 
     this.refreshSpriteState(isMoving);
 
