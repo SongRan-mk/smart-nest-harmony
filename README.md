@@ -80,9 +80,13 @@ entry/src/
 
 ### 4.1 应用主要页面截图
 
-| 智居看板与数字孪生沙盘 | 规则编排与优先级仲裁 | 仿真趋势与能耗拆解 | 内置三类 Mock 自检 | 联动与仲裁日志 |
-| :---: | :---: | :---: | :---: | :---: |
-| ![看板](docs/screenshots/dashboard.jpeg) | ![规则](docs/screenshots/rules.jpeg) | ![仿真](docs/screenshots/simulation.jpeg) | ![自检](docs/screenshots/mock_diag.jpeg) | ![日志](docs/screenshots/logs.jpeg) |
+| 3D「推门见厅」昼间沙盘与制冷联动 | 烟雾告警住户挥手扇烟应急动作 | 夜间办公与 8 枚极简家电磁贴 |
+| :---: | :---: | :---: |
+| ![3D看板](docs/screenshots/dashboard.jpeg) | ![烟雾应急](docs/screenshots/dashboard_smoke.jpeg) | ![极简磁贴](docs/screenshots/dashboard_tiles.jpeg) |
+
+| 规则编排与优先级仲裁 | 仿真趋势与能耗拆解 | 内置三类 Mock 自检 (`5/5 PASS`) | 联动与仲裁日志 |
+| :---: | :---: | :---: | :---: |
+| ![规则](docs/screenshots/rules.jpeg) | ![仿真](docs/screenshots/simulation.jpeg) | ![自检](docs/screenshots/mock_diag.jpeg) | ![日志](docs/screenshots/logs.jpeg) |
 
 ### 4.2 实际运行录屏
 - [点击查看 88 秒应用实际运行演示录屏 (`docs/demo/smart-nest-demo.mp4`)](docs/demo/smart-nest-demo.mp4)
