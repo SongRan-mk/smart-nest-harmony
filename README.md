@@ -89,8 +89,8 @@ entry/src/
 | ![规则](docs/screenshots/rules.jpeg) | ![仿真](docs/screenshots/simulation.jpeg) | ![自检](docs/screenshots/mock_diag.jpeg) | ![日志](docs/screenshots/logs.jpeg) |
 
 ### 4.2 实际运行录屏
-- [点击查看 88 秒应用实际运行演示录屏 (`docs/demo/smart-nest-demo.mp4`)](docs/demo/smart-nest-demo.mp4)
-  > 录屏完整展示：24h 智巢一天 5 幕闭环演播（含 14:00 降温消警与 21:00 并发烟雾优先级冲突仲裁及自动自愈解除）→ 情景模式与在位切换 → 5 条自动化规则 → 5 指标 Canvas 趋势图与 `5/5 PASS` Mock 自检 → 联动日志 → 彻底关闭重启后本地持久化恢复。
+- [点击直接播放 / 下载 90 秒新版 3D 应用实际运行演示录屏 (`smart-nest-demo.mp4`, 8.7 MB)](https://github.com/SongRan-mk/smart-nest-harmony/raw/main/docs/demo/smart-nest-demo.mp4)
+  > 录屏完整展示：动态随机气象 24h 六幕闭环演播（含 `14:00` 高温降温消警、`21:00` 突发 165ppm 烟雾住户挥手扇烟与优先级冲突仲裁及自动自愈解除、`22:30` 熄灯安睡）→ 3D 沙盘直点窗帘与沙发交互 → 下滑 5 合 1 传感条与 8 枚极简家电磁贴 → 5 条自动化规则 → Canvas 趋势图与 `5/5 PASS` Mock 自检 → 联动日志 → 划掉后台彻底关闭重启后本地持久化恢复。
 
 ---
 
