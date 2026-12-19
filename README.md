@@ -90,11 +90,11 @@ entry/src/
 
 ### 4.2 实际运行录屏
 
-https://github.com/user-attachments/assets/7cbe75e4-012b-4542-a341-e6f47ec03ab8
+https://github.com/user-attachments/assets/56935248-9f43-4aeb-b024-d722c65742a6
 
-> 录屏完整展示：动态随机气象 24h 六幕闭环演播（含 `14:00` 高温降温消警、`21:00` 突发 165ppm 烟雾住户挥手扇烟与优先级冲突仲裁及自动自愈解除、`22:30` 熄灯安睡）→ 3D 沙盘直点窗帘与沙发交互 → 下滑 5 合 1 传感条与 8 枚极简家电磁贴 → 5 条自动化规则 → Canvas 趋势图与 `5/5 PASS` Mock 自检 → 联动日志 → 划掉后台彻底关闭重启后本地持久化恢复。
+> 录屏含同步语音解说与中文字幕，完整展示：动态随机气象 24h 六幕闭环演播（含 `14:00` 高温降温消警、`21:00` 突发 165ppm 烟雾住户挥手扇烟与优先级冲突仲裁及自动自愈解除、`22:30` 熄灯安睡）→ 3D 沙盘直点窗帘交互 → 下滑 5 合 1 传感条与 8 枚可控执行器磁贴 → 5 条自动化规则 → Canvas 趋势图与 `5/5 PASS` Mock 自检 → 联动日志 → 划掉后台彻底关闭重启后本地持久化恢复。
 >
-> 备用下载：[smart-nest-demo.mp4 (8.0 MB)](https://github.com/SongRan-mk/smart-nest-harmony/raw/main/docs/demo/smart-nest-demo.mp4)
+> 备用下载：[smart-nest-demo.mp4 (8.7 MB)](https://github.com/SongRan-mk/smart-nest-harmony/raw/main/docs/demo/smart-nest-demo.mp4)
 
 ---
 
